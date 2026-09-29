@@ -1,0 +1,42 @@
+experiment_name: multitask_mlp_lambdarank_coral
+seed: 42
+
+data:
+  horizon_days: 5
+  min_assets_per_query: 20
+  relevance_levels: 3
+  top_k: 10
+
+model:
+  hidden_dims: [256, 256, 128]
+  head_dim: 64
+  dropout: 0.10
+  ordinal_head: coral
+  volatility_activation: softplus
+
+loss:
+  return: huber
+  volatility: log_huber
+  ranking: lambdarank
+  ordinal: coral
+  weights:
+    return: 0.20
+    volatility: 0.15
+    ranking: 0.50
+    ordinal: 0.15
+
+training:
+  optimizer: adamw
+  learning_rate: 0.0003
+  weight_decay: 0.0001
+  max_epochs: 150
+  warmup_epochs: 5
+  scheduler: cosine
+  gradient_clip_norm: 1.0
+  early_stopping_metric: ndcg_at_10
+  early_stopping_patience: 12
+
+evaluation:
+  ranking_metrics: [ndcg_at_5, ndcg_at_10, ndcg_at_20, rank_ic]
+  ordinal_metrics: [qwk, macro_f1]
+  seeds: [42, 123, 2026]
