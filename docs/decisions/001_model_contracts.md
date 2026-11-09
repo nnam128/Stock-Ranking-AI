@@ -8,11 +8,11 @@ trong thư mục cha của repository. PROJECT_STRUCTURE hiện có vẫn mô t�
 tài liệu này ghi lại quyết định triển khai theo v6 cho phần backbone. README để
 trống theo yêu cầu và chỉ cập nhật sau khi hoàn tất triển khai.
 
-Các phần tiếp theo được tách thành commit để cùng rà soát:
+Các phần được tách thành commit để cùng rà soát:
 
-1. Contract tensor, config và abstract class (phần này).
-2. GRU dùng chung giữa các mã và Transformer theo snapshot.
-3. LayerNorm từng nhánh, concat + MLP fusion, ba head và model hoàn chỉnh.
+1. Contract tensor, config và abstract class (đã triển khai).
+2. GRU dùng chung giữa các mã và Transformer theo snapshot (đã triển khai).
+3. LayerNorm từng nhánh, concat + MLP fusion, ba head và model hoàn chỉnh (đã triển khai).
 4. Kiểm tra permutation, padding, gradient end-to-end và lưu/nạp state_dict.
 
 Chưa có model concrete, loss, trainer hoặc suy luận hoàn chỉnh trong phần 1.
@@ -79,8 +79,8 @@ thực hiện bên ngoài model, dùng cùng quy tắc giữa validation và inf
 `ModelConfig` yêu cầu số feature của hai nhánh; không hardcode 10 hoặc 12 cột,
 vì C10 có thể tắt và bộ feature có thể thay đổi. Các mặc định kiến trúc theo v6:
 GRU 1 lớp hidden 64; Transformer projection 64, 1 block, 4 heads, FFN 128;
-fusion hidden 64; mỗi head hidden 32; dropout 0.1. Config chưa chốt activation
-và vị trí dropout; các lựa chọn đó sẽ ghi ở phần implementation tiếp theo.
+fusion hidden 64; mỗi head hidden 32; dropout 0.1. Activation và vị trí dropout
+được ghi ở phần implementation tương ứng bên dưới.
 
 L, h, K, danh sách mã, feature definitions, loss weights và fusion weight không
 thuộc config kiến trúc. Lấy L từ shape input; h thuộc định nghĩa target và artifacts.
@@ -92,7 +92,7 @@ hiện có vẫn là danh sách dependency của toàn bộ nghiên cứu.
 
 Các validator là kiểm tra boundary có chủ đích, có thể đồng bộ device khi kiểm
 tra giá trị. Gọi chúng khi chuẩn bị/kiểm tra batch; không mặc định chạy lặp ở
-từng lớp neural. Test hiện tại kiểm tra contract và khả năng subclass tích hợp
+từng lớp neural. Test phần 1 kiểm tra contract và khả năng subclass tích hợp
 với autograd/state_dict; chưa chứng minh backbone concrete hoạt động.
 
 ## Phần 2 đã triển khai hai encoder
@@ -116,3 +116,27 @@ Test phần 2 kiểm tra shape theo config, permutation trong eval/inference, t�
 query, padding NaN/Inf, bỏ/thêm padding, gradient trong train, nhiều layer,
 float64, tensor không contiguous và query một mã. Đây là kiểm tra hai encoder;
 chưa có fusion, ba head, forward của model tổng hoặc huấn luyện trên dữ liệu thật.
+
+## Phần 3 đã ghép model hoàn chỉnh
+
+`ConcatFusion` trong `models/fusion.py` áp dụng LayerNorm riêng từng nhánh,
+concat embedding theo ticker, rồi Linear → GELU → dropout về `fusion_hidden_size`.
+`ScalarPredictionHead` trong `models/heads.py` dùng Linear → GELU → dropout →
+Linear để trả một số thực không giới hạn cho mỗi mã. Kích thước hidden lấy từ
+config, không phụ thuộc số ticker hoặc lookback.
+
+`MultitaskRankingModel` trong `models/multitask.py` tạo hai encoder, fusion và ba
+instance head độc lập: `return_head`, `log_volatility_head`, `ranking_head`.
+`forward(inputs)` tự gọi `inputs.validate(config)` một lần ở đầu vào, sau đó trả
+`ModelOutputs` và giữ nguyên mask/mapping. Vì vậy caller dùng model tổng không
+cần gọi validator riêng; caller dùng encoder trực tiếp vẫn phải kiểm tra batch.
+Model có thể chạy khi chưa có target tương lai. Các lớp không sửa input tại chỗ.
+
+Fusion và head cũng thay padding trước tính toán và trả 0 ở vị trí invalid;
+caller vẫn phải dùng mask để loại các vị trí này. Không inverse-transform,
+exp log-volatility, sigmoid, tính q hoặc gộp rank bên trong mạng.
+
+Test phần 3 kiểm tra output của model tổng, permutation, padding NaN/Inf, tính
+độc lập của head, gradient từng task tới backbone chung và một optimizer step
+với tổng các objective số học giả lập. Objective trong test chỉ kiểm tra autograd;
+chưa hiện thực Huber, pairwise LTR, trainer hoặc huấn luyện trên dữ liệu thật.
