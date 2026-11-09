@@ -13,7 +13,7 @@ Các phần được tách thành commit để cùng rà soát:
 1. Contract tensor, config và abstract class (đã triển khai).
 2. GRU dùng chung giữa các mã và Transformer theo snapshot (đã triển khai).
 3. LayerNorm từng nhánh, concat + MLP fusion, ba head và model hoàn chỉnh (đã triển khai).
-4. Kiểm tra permutation, padding, gradient end-to-end và lưu/nạp state_dict.
+4. Kiểm tra permutation, padding, gradient end-to-end và lưu/nạp state_dict (đã triển khai).
 
 Chưa có model concrete, loss, trainer hoặc suy luận hoàn chỉnh trong phần 1.
 Chưa triển khai feature engineering, dataset, nguồn dữ liệu hay target transforms.
@@ -140,3 +140,31 @@ Test phần 3 kiểm tra output của model tổng, permutation, padding NaN/Inf
 độc lập của head, gradient từng task tới backbone chung và một optimizer step
 với tổng các objective số học giả lập. Objective trong test chỉ kiểm tra autograd;
 chưa hiện thực Huber, pairwise LTR, trainer hoặc huấn luyện trên dữ liệu thật.
+
+## Phần 4 đã kiểm tra vòng đời backbone
+
+`save_model_checkpoint(model, path)` trong `models/serialization.py` lưu
+`format_version`, config dạng dictionary và `state_dict`. Không pickle nguyên
+model Python. Lệnh lưu giữ nguyên mode và device của model; thư mục cha của file
+phải tồn tại. Checkpoint phát sinh trong test nằm ở thư mục tạm, không commit.
+
+`load_model_checkpoint(path, map_location="cpu")` tái tạo kiến trúc từ config,
+đọc bằng `weights_only=True`, kiểm tra version và nạp trọng số với `strict=True`.
+Model được trả về ở eval mode; dtype của trọng số được giữ nguyên. `map_location`
+cho phép chọn device khi đọc. Muốn train tiếp thì gọi `train()` và tạo optimizer
+mới sau khi nạp. Format này không lưu optimizer, RNG, feature manifest hoặc target
+transforms; chưa phải checkpoint đủ để resume một thí nghiệm hay suy luận ra đại
+lượng tài chính ở thang gốc. `training/checkpoint.py` trong thiết kế toàn hệ thống
+vẫn dành cho việc quản lý đầy đủ các artifacts huấn luyện sau này.
+
+Test kiểm tra lưu/nạp sau một optimizer step với float32 và float64, config,
+mask và cả ba output được khôi phục chính xác trên CPU. Có kiểm tra bật lại train
+sau load; từ chối version không hỗ trợ, schema thiếu, config sai cấu trúc và trọng
+số thiếu/thừa/không khớp kích thước. Model tổng cũng được kiểm tra không phụ thuộc
+batch neighbors hoặc vị trí padding khi inference.
+
+Một test overfit dùng 2 query, tổng 6 mã hợp lệ và padding NaN/Inf, tắt dropout,
+chạy AdamW 160 bước trên ba mục tiêu số học giả lập khác nhau. MSE từng task phải
+giảm xuống dưới 3% ban đầu và dưới 0.005. Test xác nhận khả năng học của backbone,
+không đo khả năng tổng quát hóa hay hiệu quả xếp hạng cổ phiếu. MSE cho LTR ở đây
+chỉ là objective kiểm tra; loss pairwise theo proposal chưa được triển khai.
