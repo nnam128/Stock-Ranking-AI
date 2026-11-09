@@ -1,0 +1,95 @@
+# Contract backbone theo proposal v6
+
+## Phạm vi và tiến độ
+
+Phần 1 thiết lập package Python, config kiến trúc và abstract class cho model.
+Căn cứ là mục 2–5 và phụ lục B của `proposal_stock_ranking_public_v6.docx`
+trong thư mục cha của repository. README và PROJECT_STRUCTURE hiện có vẫn mô tả
+khung v5; tài liệu này ghi lại quyết định triển khai theo v6 cho phần backbone.
+
+Các phần tiếp theo được tách thành commit để cùng rà soát:
+
+1. Contract tensor, config và abstract class (phần này).
+2. GRU dùng chung giữa các mã và Transformer theo snapshot.
+3. LayerNorm từng nhánh, concat + MLP fusion, ba head và model hoàn chỉnh.
+4. Kiểm tra permutation, padding, gradient end-to-end và lưu/nạp state_dict.
+
+Chưa có model concrete, loss, trainer hoặc suy luận hoàn chỉnh trong phần 1.
+Chưa triển khai feature engineering, dataset, nguồn dữ liệu hay target transforms.
+Các abstract class hiện có là điểm mở rộng cho các thành phần neural model;
+chưa chốt API feature/data trước khi teammate xác định nguồn và manifest.
+
+## Điểm bàn giao cho teammate làm feature và data
+
+`ModelInputs` là đầu ra cần tạo từ query builder, không phụ thuộc pandas hay nguồn
+OHLCV cụ thể. B là số ngày tín hiệu trong batch; N là số vị trí mã sau padding.
+Một ngày có thể có số mã hợp lệ khác ngày khác. Trong từng query, thứ tự ticker
+phải giống nhau giữa hai nhánh, mask, metadata và targets.
+
+| Trường | Shape | Quy ước |
+|---|---|---|
+| `temporal` | `[B, N, L, F_time]` | Chuỗi từ cũ đến mới; lịch sử hợp lệ có đủ L bước |
+| `snapshot` | `[B, N, F_cross]` | Thuộc tính từng mã; context chung có thể broadcast vào cột |
+| `valid_mask` | `[B, N]` | Boolean; True là mã có input hợp lệ, False là padding hoặc bị loại |
+
+Các feature tensor dùng cùng floating dtype và device với mask. Các ô thuộc mã
+hợp lệ phải hữu hạn. Feature/data pipeline chịu trách nhiệm impute theo thống kê
+train hoặc loại mã thiếu lịch sử; MVP chưa hỗ trợ mask từng timestep/feature.
+Padding có thể chứa NaN/Inf: encoder phải thay padding trước GRU/projection,
+loại invalid keys khỏi attention và mask output. Nhân với 0 không xóa được NaN.
+
+Mỗi query phải có ít nhất một mã hợp lệ để tránh attention trên toàn padding.
+Ngưỡng số mã tối thiểu để train ranking/xuất Top-K thuộc pipeline, có thể lớn hơn 1.
+Query không đủ điều kiện phải được báo trạng thái ở pipeline trước khi gọi model.
+
+Targets và mask riêng cho return, log-volatility và ranking được giữ bên ngoài
+`ModelInputs`. Thiếu target tương lai không loại mã có input hợp lệ khỏi context.
+Ticker IDs, signal_date, feature manifest và mapping output do caller lưu; tensor
+validator chỉ kiểm tra shape, mask, dtype, device và giá trị, không phát hiện được
+hai nhánh bị ghép sai ticker nếu shape vẫn đúng.
+
+## Các abstract class
+
+Các lớp trong `stock_ranking.models` kế thừa `torch.nn.Module` và `ABC`:
+
+| Lớp | Trách nhiệm của implementation |
+|---|---|
+| `BaseTemporalEncoder` | Nhận temporal + mask, trả `[B,N,D_time]`, công bố `output_dim` |
+| `BaseCrossSectionalEncoder` | Nhận snapshot + mask, trả `[B,N,D_cross]`, công bố `output_dim` |
+| `BaseFusion` | Ghép hai embedding đúng ticker, trả `[B,N,D_fusion]`, công bố `output_dim` |
+| `BasePredictionHead` | Nhận embedding + mask, trả `[B,N,1]`, final layer tuyến tính |
+| `BaseRankingModel` | Nhận `ModelInputs`, trả `ModelOutputs`, giữ mapping và mask đầu vào |
+
+Transformer chỉ attention giữa các mã trong cùng query, không dùng positional
+encoding hoặc causal mask theo ticker. Với PyTorch, key-padding mask dùng True
+để bỏ token nên implementation cần đảo `valid_mask`. Trong eval, hoán vị ticker
+ở cả input và mask phải làm outputs hoán vị tương ứng. Không pooling toàn query
+thành một dự báo. Fusion chuẩn hóa riêng từng nhánh trước khi concat.
+
+Ba head có tham số độc lập và cùng nhận fusion embedding. `ModelOutputs` gồm
+`standardized_return`, `standardized_log_volatility`, `ltr_score` dạng `[B,N,1]`
+và `valid_mask`. Output tại vị trí mask False không phải dự báo và không được
+hiển thị, đưa vào loss, metric hoặc ranking. Không sigmoid/exp/sort trong model.
+Inverse target transforms theo fold, exp log-volatility, tính q và gộp hạng được
+thực hiện bên ngoài model, dùng cùng quy tắc giữa validation và inference.
+
+## Config và kiểm tra
+
+`ModelConfig` yêu cầu số feature của hai nhánh; không hardcode 10 hoặc 12 cột,
+vì C10 có thể tắt và bộ feature có thể thay đổi. Các mặc định kiến trúc theo v6:
+GRU 1 lớp hidden 64; Transformer projection 64, 1 block, 4 heads, FFN 128;
+fusion hidden 64; mỗi head hidden 32; dropout 0.1. Config chưa chốt activation
+và vị trí dropout; các lựa chọn đó sẽ ghi ở phần implementation tiếp theo.
+
+L, h, K, danh sách mã, feature definitions, loss weights và fusion weight không
+thuộc config kiến trúc. Lấy L từ shape input; h thuộc định nghĩa target và artifacts.
+
+Chạy kiểm tra từ root repository bằng `python3 -m pytest`. Pytest thêm `src/`
+vào import path qua `pyproject.toml`; môi trường hiện tại cần có torch và pytest.
+`pyproject.toml` chỉ khai báo dependency cho package model; `requirements.txt`
+hiện có vẫn là danh sách dependency của toàn bộ nghiên cứu.
+
+Các validator là kiểm tra boundary có chủ đích, có thể đồng bộ device khi kiểm
+tra giá trị. Gọi chúng khi chuẩn bị/kiểm tra batch; không mặc định chạy lặp ở
+từng lớp neural. Test hiện tại kiểm tra contract và khả năng subclass tích hợp
+với autograd/state_dict; chưa chứng minh backbone concrete hoạt động.
