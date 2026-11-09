@@ -53,10 +53,10 @@ Khi đủ patience hoặc đạt max_epochs, trainer khôi phục model và tr�
 của epoch tốt nhất từ snapshot trong bộ nhớ, xóa gradient và để model ở eval.
 `FitResult` trả lịch sử từng epoch, best epoch, best NDCG và cờ dừng sớm.
 
-Có thể gọi `save_model_checkpoint(trainer.model, path)` sau fit để lưu model đã
-chọn. Trainer chưa lưu checkpoint có thể resume chính xác: RNG, trạng thái source,
-data version và preprocessing artifacts chưa được đóng gói. Model-only checkpoint
-vẫn giữ format đã có; việc khôi phục optimizer ở đây chỉ diễn ra trong bộ nhớ.
+Sau fit, gọi `save_checkpoint` với model đã chọn cùng transforms, cấu hình
+inference và manifest để lưu một file dùng lại khi dự báo. Xem
+[checkpoint sau huấn luyện](005_checkpoint.md). Chưa lưu trạng thái RNG/source
+để resume chính xác; việc khôi phục optimizer tốt nhất hiện chỉ ở bộ nhớ.
 
 ## Kiểm chứng
 

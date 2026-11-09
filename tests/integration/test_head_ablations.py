@@ -3,13 +3,13 @@ import torch
 
 from stock_ranking.inference import (
     FeatureSchema, InferenceConfig, InferenceManifest, PredictionPostprocessor, Predictor,
-    QueryMetadata, TargetTransforms, load_inference_checkpoint, save_inference_checkpoint,
+    QueryMetadata, TargetTransforms,
 )
 from stock_ranking.losses import LossConfig, MultitaskLoss, MultitaskTargets
 from stock_ranking.models import ModelConfig, ModelInputs, MultitaskRankingModel
 from stock_ranking.training import (
     BaseValidationSource, FinalRankingValidator, RankingValidationBatch,
-    Trainer, TrainingBatch, TrainingConfig,
+    Trainer, TrainingBatch, TrainingConfig, load_checkpoint, save_checkpoint,
 )
 
 
@@ -69,8 +69,9 @@ def test_removed_heads_train_validate_and_roundtrip_without_dummy_predictions(
         if not {"return", "log_volatility"}.issubset(names):
             assert item.risk_adjusted_score is item.rank_q is None
     path = tmp_path / "ablation.pt"
-    save_inference_checkpoint(predictor, path)
-    restored = load_inference_checkpoint(path)
+    save_checkpoint(model, path, target_transforms=processor.transforms,
+                    inference_config=processor.config, manifest=predictor.manifest)
+    restored = load_checkpoint(path)
     assert restored.model.config == config
     assert restored.predict(inputs, metadata, feature_schema=schema) == expected
 
@@ -98,9 +99,7 @@ def test_absent_heads_require_disabled_loss_and_compatible_inference_policy(inpu
         processor.process(outputs, [QueryMetadata("2026-01-01", ("A", "B", "C"), 0)])
 
 
-def test_extra_head_depth_and_parameters_survive_model_only_checkpoint(tmp_path, inputs):
-    from stock_ranking.models import load_model_checkpoint, save_model_checkpoint
-
+def test_extra_head_depth_and_parameters_survive_checkpoint(tmp_path, inputs):
     model = MultitaskRankingModel(ModelConfig(
         temporal_features=2, snapshot_features=3,
         head_names=("return", "log_volatility", "ranking", "drawdown"),
@@ -109,8 +108,11 @@ def test_extra_head_depth_and_parameters_survive_model_only_checkpoint(tmp_path,
     with torch.inference_mode():
         expected = model(inputs)
     path = tmp_path / "extra.pt"
-    save_model_checkpoint(model, path)
-    restored = load_model_checkpoint(path)
+    schema = FeatureSchema(("t1", "t2"), ("c1", "c2", "c3"), 5)
+    save_checkpoint(model, path, target_transforms=TargetTransforms(0, 1, 0, 1),
+                    inference_config=InferenceConfig(5, 1, 0.1),
+                    manifest=InferenceManifest("test", "toy", "fold-1", 5, schema))
+    restored = load_checkpoint(path).model
     with torch.inference_mode():
         actual = restored(inputs)
     assert set(actual.predictions) == set(expected.predictions)

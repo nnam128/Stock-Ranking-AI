@@ -6,12 +6,21 @@ import torch
 
 from stock_ranking.inference import (
     FeatureSchema, InferenceConfig, InferenceManifest, PredictionPostprocessor, Predictor,
-    QueryMetadata, TargetTransforms, load_inference_checkpoint, save_inference_checkpoint,
+    QueryMetadata, TargetTransforms,
 )
 from stock_ranking.losses import LossConfig, MultitaskLoss, MultitaskTargets
 from stock_ranking.models import (
-    ModelConfig, ModelInputs, MultitaskRankingModel, load_model_checkpoint, save_model_checkpoint,
+    ModelConfig, ModelInputs, MultitaskRankingModel,
 )
+
+from stock_ranking.training import load_checkpoint, save_checkpoint
+
+
+def save_selected_model(predictor, path):
+    save_checkpoint(
+        predictor.model, path, target_transforms=predictor.postprocessor.transforms,
+        inference_config=predictor.postprocessor.config, manifest=predictor.manifest,
+    )
 
 
 @pytest.fixture
@@ -55,7 +64,7 @@ def metadata():
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-def test_complete_checkpoint_restores_trained_predictions_and_fold_artifacts(
+def test_checkpoint_restores_trained_predictions_and_fold_artifacts(
     tmp_path, predictor, inputs, metadata, schema, dtype
 ):
     predictor.model.to(dtype=dtype)
@@ -73,12 +82,12 @@ def test_complete_checkpoint_restores_trained_predictions_and_fold_artifacts(
     expected = predictor.predict(inputs, metadata, feature_schema=schema, candidate_mask=candidates)
     predictor.model.train()
     path = tmp_path / "inference.pt"
-    save_inference_checkpoint(predictor, path)
+    save_selected_model(predictor, path)
     assert predictor.model.training  # Saving preserves caller mode.
     payload = torch.load(path, weights_only=True)
     assert payload["manifest"]["feature_schema"]["temporal_features"] == schema.temporal_features
     assert isinstance(payload["target_transforms"], dict)
-    restored = load_inference_checkpoint(path, map_location=torch.device("cpu"))
+    restored = load_checkpoint(path, map_location=torch.device("cpu"))
     assert not any(module.training for module in restored.model.modules())
     assert next(restored.model.parameters()).dtype == dtype
     assert restored.model.config == predictor.model.config
@@ -141,7 +150,7 @@ def test_predictor_rejects_inconsistent_training_manifest(predictor, schema, mis
 ])
 def test_loader_rejects_incomplete_or_inconsistent_artifacts(tmp_path, predictor, mutation):
     path = tmp_path / "corrupted.pt"
-    save_inference_checkpoint(predictor, path)
+    save_selected_model(predictor, path)
     payload = torch.load(path, weights_only=True)
     if mutation == "missing_transforms":
         del payload["target_transforms"]
@@ -163,29 +172,27 @@ def test_loader_rejects_incomplete_or_inconsistent_artifacts(tmp_path, predictor
         payload["state_dict"]["unknown.weight"] = torch.zeros(1)
     torch.save(payload, path)
     with pytest.raises((ValueError, RuntimeError)):
-        load_inference_checkpoint(path)
+        load_checkpoint(path)
 
 
-@pytest.mark.parametrize("version", [99, True, "1"])
+@pytest.mark.parametrize("version", [2, 99, True, "1"])
 def test_loader_rejects_unknown_or_invalid_versions(tmp_path, predictor, version):
     path = tmp_path / "invalid.pt"
-    save_inference_checkpoint(predictor, path)
+    save_selected_model(predictor, path)
     payload = torch.load(path, weights_only=True)
     payload["format_version"] = version
     torch.save(payload, path)
-    with pytest.raises(ValueError, match="unsupported inference checkpoint"):
-        load_inference_checkpoint(path)
+    with pytest.raises(ValueError, match="unsupported checkpoint"):
+        load_checkpoint(path)
 
 
-def test_model_only_and_inference_formats_are_distinct(tmp_path, predictor):
-    model_path = tmp_path / "model.pt"
-    inference_path = tmp_path / "inference.pt"
-    save_model_checkpoint(predictor.model, model_path)
-    with pytest.raises(ValueError, match="not a stock ranking inference checkpoint"):
-        load_inference_checkpoint(model_path)
-    save_inference_checkpoint(predictor, inference_path)
-    with pytest.raises(ValueError, match="must contain"):
-        load_model_checkpoint(inference_path)
+@pytest.mark.parametrize("payload", [[], {}, {"format_version": 1},
+    {"format_version": 1, "config": {}, "state_dict": {}}])
+def test_loader_requires_the_single_complete_checkpoint_format(tmp_path, payload):
+    path = tmp_path / "incomplete.pt"
+    torch.save(payload, path)
+    with pytest.raises(ValueError, match="missing or unexpected fields"):
+        load_checkpoint(path)
 
 
 @pytest.mark.parametrize("kwargs", [

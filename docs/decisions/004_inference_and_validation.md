@@ -4,7 +4,7 @@ Phần này triển khai hậu xử lý và metric chọn epoch theo mục 4, 6 
 v6. Model forward không thay đổi; inference và validation dùng chung
 `PredictionPostprocessor`. README tiếp tục để trống.
 Checkpoint kèm artifacts và predictor được bổ sung sau bước này, xem
-[inference checkpoint](005_inference_checkpoint.md).
+[checkpoint sau huấn luyện](005_checkpoint.md).
 
 ## Artifacts và metadata đầu vào
 
@@ -71,10 +71,9 @@ Không có query dùng được thì báo lỗi; kết quả hợp lệ trả `V
 trainer early-stop và chọn epoch. K của validator phải khớp loss như đã kiểm tra
 trong trainer. W, floor, transforms được giữ nguyên giữa các epoch.
 
-Chưa có nguồn dữ liệu thực, fit transforms/floor, model/data version manifest,
-checkpoint đầy đủ artifacts, CSV/demo hay backtest trong phần này. Model-only
-checkpoint trước đó chưa lưu `TargetTransforms` và `InferenceConfig`; caller phải
-quản lý và truyền đúng artifacts của fold khi dùng checkpoint.
+Chưa có nguồn dữ liệu thực, fit transforms/floor, CSV/demo hay backtest trong
+phần này. Lưu model, transforms, cấu hình inference và manifest dùng một file
+chung qua `training/checkpoint.py`, theo quy ước trong tài liệu checkpoint.
 
 ## Kiểm chứng
 

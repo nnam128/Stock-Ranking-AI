@@ -52,12 +52,10 @@ ranking-only không dùng các trường regression khi không còn hai head đ�
 
 ## Checkpoint
 
-Model-only và inference checkpoint mới ghi format_version=2 để lưu tên head và
-ma trận hidden sizes. Reader vẫn đọc version 1: head_hidden_size cũ được mở rộng
-thành ba hàng bằng nhau và tên trọng số cũ được chuyển sang ModuleDict/ModuleList.
-Đã kiểm tra bằng model tham chiếu có layout v1 độc lập, giữ nguyên dự báo và ranks
-trên CPU cho float32/float64. API constructor mới dùng head_hidden_sizes;
-head_hidden_size chỉ được hỗ trợ khi migrate checkpoint cũ.
+Tên head và ma trận hidden sizes được lưu trong ModelConfig của
+[checkpoint duy nhất sau huấn luyện](005_checkpoint.md). Đã bỏ hai format và
+migration vì chưa có checkpoint train thực tế cần giữ tương thích.
+API constructor hiện dùng head_hidden_sizes thay cho head_hidden_size.
 
 ## Cơ sở lựa chọn
 

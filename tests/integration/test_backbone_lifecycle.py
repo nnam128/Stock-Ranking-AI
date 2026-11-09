@@ -7,8 +7,6 @@ from stock_ranking.models import (
     ModelConfig,
     ModelInputs,
     MultitaskRankingModel,
-    load_model_checkpoint,
-    save_model_checkpoint,
 )
 
 
@@ -39,89 +37,6 @@ def inputs():
     temporal[~mask] = float("nan")
     snapshot[~mask] = float("inf")
     return ModelInputs(temporal, snapshot, mask)
-
-
-@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
-def test_checkpoint_restores_trained_weights_config_dtype_and_predictions(
-    tmp_path, config, inputs, dtype
-):
-    torch.manual_seed(59)
-    model = MultitaskRankingModel(config).to(dtype=dtype)
-    inputs = replace(
-        inputs, temporal=inputs.temporal.to(dtype), snapshot=inputs.snapshot.to(dtype)
-    )
-    optimizer = torch.optim.AdamW(model.parameters(), lr=1e-3)
-    outputs = model(inputs)
-    sum((getattr(outputs, field)[inputs.valid_mask] - 1).square().mean()
-        for field in OUTPUT_FIELDS).backward()
-    optimizer.step()
-    model.eval()
-    with torch.inference_mode():
-        expected = model(inputs)
-    model.train()
-    path = tmp_path / "backbone.pt"
-    save_model_checkpoint(model, path)
-    assert model.training  # Saving does not change dropout behavior in the caller.
-    restored = load_model_checkpoint(path, map_location=torch.device("cpu"))
-    assert restored.config == config
-    assert not any(module.training for module in restored.modules())
-    for name, parameter in restored.named_parameters():
-        assert parameter.device.type == "cpu"
-        assert parameter.dtype == dtype
-        torch.testing.assert_close(parameter, model.state_dict()[name], rtol=0, atol=0)
-    with torch.inference_mode():
-        actual = restored(inputs)
-    actual.validate()
-    assert torch.equal(actual.valid_mask, inputs.valid_mask)
-    for field in OUTPUT_FIELDS:
-        torch.testing.assert_close(getattr(actual, field), getattr(expected, field), rtol=0, atol=0)
-    # Parameters assigned during load remain trainable with a newly created optimizer.
-    restored.train()
-    optimizer = torch.optim.AdamW(restored.parameters(), lr=1e-3)
-    before = restored.ranking_head.output.weight.detach().clone()
-    outputs = restored(inputs)
-    outputs.ltr_score[inputs.valid_mask].square().mean().backward()
-    optimizer.step()
-    assert not torch.equal(restored.ranking_head.output.weight, before)
-
-
-@pytest.mark.parametrize("payload", [{}, [], {"config": {}, "state_dict": {}}])
-def test_checkpoint_rejects_missing_format_structure(tmp_path, payload):
-    path = tmp_path / "invalid.pt"
-    torch.save(payload, path)
-    with pytest.raises(ValueError, match="must contain"):
-        load_model_checkpoint(path)
-
-
-@pytest.mark.parametrize("version", [99, True, "1"])
-def test_checkpoint_rejects_unknown_or_invalid_version(tmp_path, version):
-    path = tmp_path / "invalid.pt"
-    torch.save({"format_version": version, "config": {}, "state_dict": {}}, path)
-    with pytest.raises(ValueError, match="unsupported model checkpoint"):
-        load_model_checkpoint(path)
-
-
-def test_checkpoint_rejects_invalid_config_structure(tmp_path):
-    path = tmp_path / "invalid.pt"
-    torch.save({"format_version": 1, "config": [], "state_dict": {}}, path)
-    with pytest.raises(ValueError, match="config must be a dictionary"):
-        load_model_checkpoint(path)
-
-
-@pytest.mark.parametrize("change", ["missing_weight", "extra_weight", "wrong_config"])
-def test_checkpoint_rejects_weights_that_do_not_match_architecture(tmp_path, config, change):
-    path = tmp_path / "backbone.pt"
-    save_model_checkpoint(MultitaskRankingModel(config), path)
-    payload = torch.load(path, weights_only=True)
-    if change == "missing_weight":
-        del payload["state_dict"]["heads.return.output.weight"]
-    elif change == "extra_weight":
-        payload["state_dict"]["unknown.weight"] = torch.zeros(1)
-    else:
-        payload["config"]["head_hidden_sizes"] = ((9,), (8,), (8,))
-    torch.save(payload, path)
-    with pytest.raises(RuntimeError):
-        load_model_checkpoint(path)
 
 
 def test_full_model_predictions_are_independent_of_batch_neighbors_and_padding(inputs):

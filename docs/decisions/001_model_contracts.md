@@ -146,25 +146,14 @@ chưa hiện thực Huber, pairwise LTR, trainer hoặc huấn luyện trên d�
 
 ## Phần 4 đã kiểm tra vòng đời backbone
 
-`save_model_checkpoint(model, path)` trong `models/serialization.py` lưu
-`format_version`, config dạng dictionary và `state_dict`. Không pickle nguyên
-model Python. Lệnh lưu giữ nguyên mode và device của model; thư mục cha của file
-phải tồn tại. Checkpoint phát sinh trong test nằm ở thư mục tạm, không commit.
+Lưu/nạp model và artifacts cần cho dự báo được quản lý tập trung ở
+`training/checkpoint.py`; xem [checkpoint sau huấn luyện](005_checkpoint.md).
+Không pickle nguyên model. Loader dùng weights_only=True và strict state_dict,
+giữ dtype, mặc định đọc về CPU và trả model ở eval. Checkpoint trong test nằm ở
+thư mục tạm, không phải kết quả train thực tế và không được commit.
 
-`load_model_checkpoint(path, map_location="cpu")` tái tạo kiến trúc từ config,
-đọc bằng `weights_only=True`, kiểm tra version và nạp trọng số với `strict=True`.
-Model được trả về ở eval mode; dtype của trọng số được giữ nguyên. `map_location`
-cho phép chọn device khi đọc. Muốn train tiếp thì gọi `train()` và tạo optimizer
-mới sau khi nạp. Format này không lưu optimizer, RNG, feature manifest hoặc target
-transforms; chưa phải checkpoint đủ để resume một thí nghiệm hay suy luận ra đại
-lượng tài chính ở thang gốc. `training/checkpoint.py` trong thiết kế toàn hệ thống
-vẫn dành cho việc quản lý đầy đủ các artifacts huấn luyện sau này.
-
-Test kiểm tra lưu/nạp sau một optimizer step với float32 và float64, config,
-mask và cả ba output được khôi phục chính xác trên CPU. Có kiểm tra bật lại train
-sau load; từ chối version không hỗ trợ, schema thiếu, config sai cấu trúc và trọng
-số thiếu/thừa/không khớp kích thước. Model tổng cũng được kiểm tra không phụ thuộc
-batch neighbors hoặc vị trí padding khi inference.
+Test kiểm tra khôi phục dự báo sau optimizer step trên CPU float32/float64;
+model tổng cũng được kiểm tra không phụ thuộc batch neighbors hoặc vị trí padding.
 
 Một test overfit dùng 2 query, tổng 6 mã hợp lệ và padding NaN/Inf, tắt dropout,
 chạy AdamW 160 bước trên ba mục tiêu số học giả lập khác nhau. MSE từng task phải

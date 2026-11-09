@@ -13,6 +13,7 @@ from .contracts import (
 )
 from .trainer import Trainer
 from .validation import BaseValidationSource, FinalRankingValidator, RankingValidationBatch
+from .checkpoint import load_checkpoint, save_checkpoint
 
 __all__ = [
     "BaseBatchSource",
@@ -28,4 +29,6 @@ __all__ = [
     "TrainingBatch",
     "TrainingConfig",
     "ValidationResult",
+    "load_checkpoint",
+    "save_checkpoint",
 ]
