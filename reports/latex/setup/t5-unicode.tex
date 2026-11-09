@@ -1,0 +1,29 @@
+% XeTeX/Tectonic compatibility for the original vntex T5 fonts.
+% Maps Unicode input to the SAME legacy glyph slots; changes no layout or font.
+% pdfLaTeX uses vntex/inputenc directly and skips this file.
+\ifdefined\XeTeXversion
+\catcode"00E0=\active
+\defà{\char160\relax}
+\catcode"00E1=\active
+\defá{\char161\relax}
+\catcode"00FA=\active
+\defú{\char243\relax}
+\catcode"01A1=\active
+\defơ{\char236\relax}
+\catcode"01B0=\active
+\defư{\char247\relax}
+\catcode"1EA1=\active
+\defạ{\char164\relax}
+\catcode"1EA5=\active
+\defấ{\char167\relax}
+\catcode"1EA6=\active
+\defẦ{\char134\relax}
+\catcode"1EAD=\active
+\defậ{\char170\relax}
+\catcode"1EBF=\active
+\defế{\char184\relax}
+\catcode"1EC5=\active
+\defễ{\char185\relax}
+\catcode"1ECD=\active
+\defọ{\char229\relax}
+\fi
