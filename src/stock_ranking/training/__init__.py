@@ -12,13 +12,17 @@ from .contracts import (
     ValidationResult,
 )
 from .trainer import Trainer
+from .validation import BaseValidationSource, FinalRankingValidator, RankingValidationBatch
 
 __all__ = [
     "BaseBatchSource",
     "BaseValidator",
+    "BaseValidationSource",
     "EpochMetrics",
     "EpochRecord",
     "FitResult",
+    "FinalRankingValidator",
+    "RankingValidationBatch",
     "TaskLossSummary",
     "Trainer",
     "TrainingBatch",

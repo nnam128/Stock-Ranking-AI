@@ -3,6 +3,8 @@
 `stock_ranking.training` điều phối huấn luyện qua các batch và epoch, dùng model
 và loss đã triển khai. Phần này chưa xây dựng feature, dataset, chia fold hoặc
 hậu xử lý ranking. README tiếp tục để trống.
+Validator concrete và hậu xử lý được bổ sung ở bước sau, xem
+[inference và validation](004_inference_and_validation.md).
 
 ## Interface cho teammate
 
