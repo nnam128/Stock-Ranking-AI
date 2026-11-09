@@ -1,0 +1,133 @@
+"""End-to-end training with query-aware reporting and final-ranking early stopping."""
+
+from collections.abc import Iterable
+from copy import deepcopy
+
+import torch
+from torch import nn
+
+from stock_ranking.losses import MultitaskLoss
+from stock_ranking.models import BaseRankingModel
+
+from .contracts import (
+    BaseBatchSource,
+    BaseValidator,
+    EpochMetrics,
+    EpochRecord,
+    FitResult,
+    TaskLossSummary,
+    TrainingBatch,
+    TrainingConfig,
+    ValidationResult,
+)
+
+
+_TASKS = ("return_loss", "log_volatility_loss", "ranking_loss")
+
+
+class Trainer:
+    def __init__(
+        self,
+        model: BaseRankingModel,
+        objective: MultitaskLoss,
+        config: TrainingConfig,
+        *,
+        device: str | torch.device = "cpu",
+    ) -> None:
+        self.device = torch.device(device)
+        self.model = model.to(self.device)
+        self.objective = objective.to(self.device)
+        self.config = config
+        # Construct after moving the model, so optimizer references match its device.
+        self.optimizer = torch.optim.AdamW(
+            self.model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
+        )
+
+    def train_epoch(self, batches: Iterable[TrainingBatch]) -> EpochMetrics:
+        """Train once over batches; missing all enabled labels means no optimizer step."""
+        self.model.train()
+        sums = dict.fromkeys(_TASKS, 0.0)
+        used = dict.fromkeys(_TASKS, 0)
+        skipped = dict.fromkeys(_TASKS, 0)
+        batches_seen = optimizer_steps = skipped_batches = 0
+        max_norm = 0.0
+        for batch in batches:
+            self.optimizer.zero_grad(set_to_none=True)
+            batch = batch.to(self.device)
+            result = self.objective(self.model(batch.inputs), batch.targets)
+            if not torch.isfinite(result.total).item():
+                raise FloatingPointError("training loss is not finite; optimizer step cancelled")
+            batches_seen += 1
+            for name in _TASKS:
+                task = getattr(result, name)
+                sums[name] += task.value.detach().item() * task.queries_used
+                used[name] += task.queries_used
+                skipped[name] += task.queries_skipped
+            if not any(getattr(result, name).queries_used for name in _TASKS):
+                skipped_batches += 1
+                continue
+            result.total.backward()
+            norm = nn.utils.clip_grad_norm_(
+                self.model.parameters(), self.config.max_grad_norm, error_if_nonfinite=True
+            )
+            max_norm = max(max_norm, norm.item())
+            self.optimizer.step()
+            optimizer_steps += 1
+        if batches_seen == 0:
+            raise ValueError("training epoch contained no batches")
+        summaries = {
+            name: TaskLossSummary(sums[name] / used[name] if used[name] else None,
+                                  used[name], skipped[name])
+            for name in _TASKS
+        }
+        weights = (
+            self.objective.config.return_weight,
+            self.objective.config.log_volatility_weight,
+            self.objective.config.ranking_weight,
+        )
+        total = sum(weight * (summaries[name].mean or 0.0)
+                    for name, weight in zip(_TASKS, weights))
+        return EpochMetrics(
+            batches_seen, optimizer_steps, skipped_batches,
+            *(summaries[name] for name in _TASKS), total, max_norm,
+        )
+
+    def fit(self, source: BaseBatchSource, validator: BaseValidator) -> FitResult:
+        """Select by final NDCG@K and restore the best model and optimizer in memory.
+
+        Data and validation adapters must implement the proposal's fold protocol.
+        This is not an exact-resume checkpoint: RNG/data-source state is not saved.
+        The returned model remains in eval mode and can be saved separately.
+        """
+        history = []
+        best_score = float("-inf")
+        best_epoch = bad_epochs = 0
+        best_model = best_optimizer = None
+        stopped_early = False
+        for epoch in range(1, self.config.max_epochs + 1):
+            training = self.train_epoch(source.iter_batches(epoch))
+            if training.optimizer_steps == 0:
+                raise ValueError("training epoch has no usable labels for enabled tasks")
+            self.model.eval()
+            with torch.inference_mode():
+                validation = validator.evaluate(self.model)
+            if not isinstance(validation, ValidationResult):
+                raise TypeError("validator must return ValidationResult")
+            if validation.top_k != self.objective.config.top_k:
+                raise ValueError("validation top_k must match loss top_k")
+            improved = validation.final_ndcg > best_score + self.config.min_delta
+            history.append(EpochRecord(epoch, training, validation, improved))
+            if improved:
+                best_score, best_epoch, bad_epochs = validation.final_ndcg, epoch, 0
+                best_model = deepcopy(self.model.state_dict())
+                best_optimizer = deepcopy(self.optimizer.state_dict())
+            else:
+                bad_epochs += 1
+                if bad_epochs >= self.config.patience:
+                    stopped_early = epoch < self.config.max_epochs
+                    break
+        self.model.load_state_dict(best_model)
+        self.optimizer.load_state_dict(best_optimizer)
+        self.optimizer.zero_grad(set_to_none=True)
+        self.model.eval()
+        return FitResult(tuple(history), best_epoch, best_score, stopped_early)

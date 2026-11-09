@@ -3,6 +3,7 @@
 Phần tiếp theo sau backbone triển khai mục 5 của proposal v6. Mã nằm trong
 `src/stock_ranking/losses/`; không phụ thuộc feature engineering, dataset hay
 nguồn giá cụ thể. README vẫn để trống cho tới khi hoàn tất phần triển khai.
+Trainer được bổ sung sau phần loss; xem [training loop](003_training_loop.md).
 
 ## Nhãn và mask
 
