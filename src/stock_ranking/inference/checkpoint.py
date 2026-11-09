@@ -5,14 +5,14 @@ from pathlib import Path
 
 import torch
 
-from stock_ranking.models import ModelConfig, MultitaskRankingModel
+from stock_ranking.models.serialization import _restore_model
 
 from .contracts import FeatureSchema, InferenceConfig, InferenceManifest, TargetTransforms
 from .predictor import PredictionPostprocessor, Predictor
 
 
 _CHECKPOINT_TYPE = "stock_ranking_inference"
-_FORMAT_VERSION = 1
+_FORMAT_VERSION = 2
 
 
 def _require_fields(value: object, name: str, schema: type) -> dict:
@@ -54,9 +54,8 @@ def load_inference_checkpoint(
     if set(payload) != required:
         raise ValueError("inference checkpoint has missing or unexpected fields")
     version = payload["format_version"]
-    if type(version) is not int or version != _FORMAT_VERSION:
+    if type(version) is not int or version not in (1, 2):
         raise ValueError(f"unsupported inference checkpoint format_version: {version!r}")
-    config = ModelConfig(**_require_fields(payload["model_config"], "model_config", ModelConfig))
     transforms = TargetTransforms(**_require_fields(payload["target_transforms"], "target_transforms", TargetTransforms))
     inference_config = InferenceConfig(**_require_fields(payload["inference_config"], "inference_config", InferenceConfig))
     manifest_fields = _require_fields(payload["manifest"], "manifest", InferenceManifest)
@@ -64,6 +63,5 @@ def load_inference_checkpoint(
         manifest_fields["feature_schema"], "feature_schema", FeatureSchema,
     ))
     manifest = InferenceManifest(**manifest_fields)
-    model = MultitaskRankingModel(config)
-    model.load_state_dict(payload["state_dict"], strict=True, assign=True)
-    return Predictor(model.eval(), PredictionPostprocessor(transforms, inference_config), manifest)
+    model = _restore_model(payload["model_config"], payload["state_dict"], format_version=version)
+    return Predictor(model, PredictionPostprocessor(transforms, inference_config), manifest)

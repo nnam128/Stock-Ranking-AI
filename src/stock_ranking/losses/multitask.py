@@ -19,7 +19,8 @@ class MultitaskLoss(nn.Module):
     def forward(self, outputs: ModelOutputs, targets: MultitaskTargets) -> MultitaskLossResult:
         outputs.validate()
         targets.validate(outputs)
-        total = outputs.ltr_score.new_zeros(())
+        reference = next(iter(outputs.predictions.values()))
+        total = reference.new_zeros(())
         results = []
         tasks = (
             (outputs.standardized_return, targets.standardized_return, targets.return_mask,
@@ -30,9 +31,11 @@ class MultitaskLoss(nn.Module):
              self.config.ranking_weight, self.ranking),
         )
         for predictions, labels, mask, weight, objective in tasks:
+            if predictions is None and weight > 0:
+                raise ValueError("absent task heads must have loss weight 0")
             if weight == 0:
                 # Disabled tasks have no autograd connection to their head parameters.
-                result = TaskLoss(predictions.new_zeros(()), 0, predictions.shape[0])
+                result = TaskLoss(reference.new_zeros(()), 0, outputs.valid_mask.shape[0])
             else:
                 result = objective(predictions, labels, mask & outputs.valid_mask)
                 total = total + weight * result.value

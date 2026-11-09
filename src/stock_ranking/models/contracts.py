@@ -1,6 +1,6 @@
 """Tensor boundary between feature/query preparation and the neural model."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import torch
 from torch import Tensor
@@ -69,30 +69,46 @@ class ModelInputs:
 
 @dataclass(frozen=True)
 class ModelOutputs:
-    """Three unconstrained head outputs, each [B, N, 1], plus input validity.
+    """Enabled scalar head outputs [B, N, 1], plus input validity.
 
     Regression outputs are in the standardized training target space. Recover
     return and log-volatility with fold-specific inverse transforms, then exp
     log-volatility outside the model. LTR scores have no sigmoid or rank sorting.
     Values at False mask positions have no prediction meaning and must be excluded.
+    Standard fields are None for removed heads. Custom named heads are exposed in
+    auxiliary_outputs and, together with standard heads, in predictions.
     """
 
-    standardized_return: Tensor
-    standardized_log_volatility: Tensor
-    ltr_score: Tensor
+    standardized_return: Tensor | None
+    standardized_log_volatility: Tensor | None
+    ltr_score: Tensor | None
     valid_mask: Tensor
+    auxiliary_outputs: dict[str, Tensor] = field(default_factory=dict)
+
+    @property
+    def predictions(self) -> dict[str, Tensor]:
+        """All enabled named heads; absent heads are omitted, never filled with zeros."""
+        result = {
+            name: value for name, value in (
+                ("return", self.standardized_return),
+                ("log_volatility", self.standardized_log_volatility),
+                ("ranking", self.ltr_score),
+            ) if value is not None
+        }
+        if {"return", "log_volatility", "ranking"} & self.auxiliary_outputs.keys():
+            raise ValueError("auxiliary output names must not shadow standard heads")
+        result.update(self.auxiliary_outputs)
+        return result
 
     def validate(self) -> None:
         _validate_mask(self.valid_mask)
         expected = (*self.valid_mask.shape, 1)
-        values = (
-            ("standardized_return", self.standardized_return),
-            ("standardized_log_volatility", self.standardized_log_volatility),
-            ("ltr_score", self.ltr_score),
-        )
-        for name, tensor in values:
+        values = self.predictions
+        if not values:
+            raise ValueError("at least one head output is required")
+        for name, tensor in values.items():
             if tensor.shape != expected:
                 raise ValueError(f"{name} must have shape [B, N, 1]")
             _validate_values(name, tensor, self.valid_mask)
-        if len({tensor.dtype for _, tensor in values}) != 1:
+        if len({tensor.dtype for tensor in values.values()}) != 1:
             raise ValueError("all head outputs must have the same dtype")

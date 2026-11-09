@@ -154,7 +154,7 @@ def test_real_trainer_can_select_and_restore_model_with_concrete_validator(batch
     model = MultitaskRankingModel(ModelConfig(
         temporal_features=2, snapshot_features=3, temporal_hidden_size=8,
         cross_hidden_size=8, attention_heads=2, feedforward_size=16,
-        fusion_hidden_size=8, head_hidden_size=4, dropout=0,
+        fusion_hidden_size=8, head_hidden_sizes=((4,), (4,), (4,)), dropout=0,
     ))
     trainer = Trainer(model, MultitaskLoss(LossConfig(top_k=2)),
                       TrainingConfig(max_epochs=2, patience=1))

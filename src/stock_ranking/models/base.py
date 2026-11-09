@@ -65,7 +65,7 @@ class BasePredictionHead(nn.Module, ABC):
 class BaseRankingModel(nn.Module, ABC):
     @abstractmethod
     def forward(self, inputs: ModelInputs) -> ModelOutputs:
-        """Run parallel encoders, fusion and independent return/log-vol/LTR heads.
+        """Run parallel encoders, fusion and the configured independent scalar heads.
 
         Preserve input ticker order and validity. Targets, losses, inverse target
         transforms, risk-adjusted scoring and rank fusion belong outside forward.

@@ -13,7 +13,7 @@ def config():
         cross_hidden_size=12,
         attention_heads=3,
         fusion_hidden_size=14,
-        head_hidden_size=7,
+        head_hidden_sizes=((7,), (7,), (7,)),
         dropout=0,
     )
 

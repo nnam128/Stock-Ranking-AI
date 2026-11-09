@@ -4,6 +4,8 @@
 target transforms, cấu hình hậu xử lý và manifest trong cùng một file. README
 vẫn để trống. Feature engineering, fit artifacts và đọc dữ liệu vẫn thuộc phần
 bàn giao cho teammate.
+Các checkpoint mới cho head cấu hình riêng dùng version 2 và đọc được version 1;
+xem [configurable heads](006_configurable_heads.md).
 
 ## Nội dung file và kiểm tra khi đọc
 

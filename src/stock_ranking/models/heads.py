@@ -7,21 +7,29 @@ from .config import ModelConfig
 
 
 class ScalarPredictionHead(BasePredictionHead):
-    """Linear + GELU + dropout + Linear, with an unconstrained scalar output.
+    """Configurable hidden layers followed by an unconstrained scalar output.
 
     Construct one instance per task. Return and log-volatility remain in the
     standardized target space; LTR scores remain continuous and unsorted.
     """
 
-    def __init__(self, config: ModelConfig) -> None:
+    def __init__(self, config: ModelConfig, head_name: str = "return") -> None:
         super().__init__()
-        self.hidden = nn.Linear(config.fusion_hidden_size, config.head_hidden_size)
+        if head_name not in config.head_names:
+            raise ValueError(f"head {head_name!r} is not configured")
+        widths = config.head_hidden_sizes[config.head_names.index(head_name)]
+        self.hidden_layers = nn.ModuleList()
+        input_dim = config.fusion_hidden_size
+        for width in widths:
+            self.hidden_layers.append(nn.Linear(input_dim, width))
+            input_dim = width
         self.activation = nn.GELU()
         self.dropout = nn.Dropout(config.dropout)
-        self.output = nn.Linear(config.head_hidden_size, 1)
+        self.output = nn.Linear(input_dim, 1)
 
     def forward(self, embedding: Tensor, valid_mask: Tensor) -> Tensor:
         padding_mask = ~valid_mask[..., None]
         embedding = embedding.masked_fill(padding_mask, 0)
-        hidden = self.dropout(self.activation(self.hidden(embedding)))
-        return self.output(hidden).masked_fill(padding_mask, 0)
+        for layer in self.hidden_layers:
+            embedding = self.dropout(self.activation(layer(embedding)))
+        return self.output(embedding).masked_fill(padding_mask, 0)

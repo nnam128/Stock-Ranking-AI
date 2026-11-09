@@ -71,7 +71,7 @@ def test_real_objective_can_update_model_with_or_without_regression_tasks(regres
     model = MultitaskRankingModel(ModelConfig(
         temporal_features=2, snapshot_features=3, temporal_hidden_size=8,
         cross_hidden_size=8, attention_heads=2, feedforward_size=16,
-        fusion_hidden_size=8, head_hidden_size=4, dropout=0,
+        fusion_hidden_size=8, head_hidden_sizes=((4,), (4,), (4,)), dropout=0,
     ))
     mask = torch.ones(1, 3, dtype=torch.bool)
     inputs = ModelInputs(torch.randn(1, 3, 4, 2), torch.randn(1, 3, 3), mask)
@@ -99,9 +99,9 @@ def test_real_objective_can_update_model_with_or_without_regression_tasks(regres
     optimizer.step()
     for name, parameter in model.named_parameters():
         assert torch.isfinite(parameter).all(), name
-        if not regression_enabled and name.startswith(("return_head.", "log_volatility_head.")):
+        if not regression_enabled and name.startswith(("heads.return.", "heads.log_volatility.")):
             torch.testing.assert_close(parameter, before[name], rtol=0, atol=0)
-    assert not torch.equal(model.ranking_head.output.weight, before["ranking_head.output.weight"])
+    assert not torch.equal(model.ranking_head.output.weight, before["heads.ranking.output.weight"])
 
 
 @pytest.mark.parametrize("field,value", [

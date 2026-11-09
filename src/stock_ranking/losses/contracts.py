@@ -64,7 +64,7 @@ class MultitaskTargets:
                 raise ValueError(f"{name} must share the output device")
         for name in ("standardized_return", "standardized_log_volatility", "relevance"):
             target = getattr(self, name)
-            if target.shape != outputs.ltr_score.shape:
+            if target.shape != (*outputs.valid_mask.shape, 1):
                 raise ValueError(f"{name} must have shape [B, N, 1]")
             if target.device != outputs.valid_mask.device:
                 raise ValueError(f"{name} must share the output device")

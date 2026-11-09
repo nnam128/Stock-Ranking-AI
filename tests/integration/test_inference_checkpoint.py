@@ -25,7 +25,7 @@ def predictor(schema):
     model = MultitaskRankingModel(ModelConfig(
         temporal_features=2, snapshot_features=3, temporal_hidden_size=8,
         cross_hidden_size=8, attention_heads=2, feedforward_size=16,
-        fusion_hidden_size=8, head_hidden_size=4, dropout=0.2,
+        fusion_hidden_size=8, head_hidden_sizes=((4,), (4,), (4,)), dropout=0.2,
     ))
     processor = PredictionPostprocessor(
         TargetTransforms(0.05, 0.3, math.log(0.2), 0.7),
@@ -158,7 +158,7 @@ def test_loader_rejects_incomplete_or_inconsistent_artifacts(tmp_path, predictor
     elif mutation == "different_feature_count":
         payload["manifest"]["feature_schema"]["snapshot_features"] = ("one",)
     elif mutation == "missing_weight":
-        del payload["state_dict"]["return_head.output.weight"]
+        del payload["state_dict"]["heads.return.output.weight"]
     else:
         payload["state_dict"]["unknown.weight"] = torch.zeros(1)
     torch.save(payload, path)
@@ -166,7 +166,7 @@ def test_loader_rejects_incomplete_or_inconsistent_artifacts(tmp_path, predictor
         load_inference_checkpoint(path)
 
 
-@pytest.mark.parametrize("version", [2, True, "1"])
+@pytest.mark.parametrize("version", [99, True, "1"])
 def test_loader_rejects_unknown_or_invalid_versions(tmp_path, predictor, version):
     path = tmp_path / "invalid.pt"
     save_inference_checkpoint(predictor, path)

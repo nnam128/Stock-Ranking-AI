@@ -25,7 +25,7 @@ def config():
         attention_heads=2,
         feedforward_size=16,
         fusion_hidden_size=12,
-        head_hidden_size=8,
+        head_hidden_sizes=((8,), (8,), (8,)),
         dropout=0.1,
     )
 
@@ -93,7 +93,7 @@ def test_checkpoint_rejects_missing_format_structure(tmp_path, payload):
         load_model_checkpoint(path)
 
 
-@pytest.mark.parametrize("version", [2, True, "1"])
+@pytest.mark.parametrize("version", [99, True, "1"])
 def test_checkpoint_rejects_unknown_or_invalid_version(tmp_path, version):
     path = tmp_path / "invalid.pt"
     torch.save({"format_version": version, "config": {}, "state_dict": {}}, path)
@@ -114,11 +114,11 @@ def test_checkpoint_rejects_weights_that_do_not_match_architecture(tmp_path, con
     save_model_checkpoint(MultitaskRankingModel(config), path)
     payload = torch.load(path, weights_only=True)
     if change == "missing_weight":
-        del payload["state_dict"]["return_head.output.weight"]
+        del payload["state_dict"]["heads.return.output.weight"]
     elif change == "extra_weight":
         payload["state_dict"]["unknown.weight"] = torch.zeros(1)
     else:
-        payload["config"]["head_hidden_size"] += 1
+        payload["config"]["head_hidden_sizes"] = ((9,), (8,), (8,))
     torch.save(payload, path)
     with pytest.raises(RuntimeError):
         load_model_checkpoint(path)

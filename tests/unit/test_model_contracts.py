@@ -89,7 +89,7 @@ def test_one_empty_query_is_rejected_even_with_valid_neighbors(config, inputs):
         {"temporal_features": 0},
         {"snapshot_features": -1},
         {"temporal_num_layers": True},
-        {"head_hidden_size": 32.5},
+        {"head_hidden_sizes": ((32.5,), (32,), (32,))},
         {"attention_heads": 3},
         {"dropout": -0.1},
         {"dropout": 1},

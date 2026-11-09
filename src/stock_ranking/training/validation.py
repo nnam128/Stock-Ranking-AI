@@ -49,7 +49,7 @@ class FinalRankingValidator(BaseValidator):
                 for field in fields(ModelInputs)
             })
             outputs = model(inputs)
-            if batch.relevance.shape != outputs.ltr_score.shape:
+            if batch.relevance.shape != (*outputs.valid_mask.shape, 1):
                 raise ValueError("validation relevance must have shape [B, N, 1]")
             if batch.ranking_mask.dtype != torch.bool or batch.ranking_mask.shape != outputs.valid_mask.shape:
                 raise ValueError("validation ranking_mask must be boolean with shape [B, N]")

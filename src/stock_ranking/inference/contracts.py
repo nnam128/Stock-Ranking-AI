@@ -45,6 +45,11 @@ class InferenceConfig:
         if not 0 <= self.fusion_weight <= 1:
             raise ValueError("fusion_weight must be in [0, 1]")
 
+    @property
+    def required_heads(self) -> tuple[str, ...]:
+        heads = ("return", "log_volatility") if self.fusion_weight > 0 else ()
+        return heads + (("ranking",) if self.fusion_weight < 1 else ())
+
 
 @dataclass(frozen=True)
 class QueryMetadata:
@@ -61,16 +66,16 @@ class QueryMetadata:
 @dataclass(frozen=True)
 class RankedPrediction:
     ticker: str
-    predicted_return_log_h: float
-    predicted_log_volatility_h: float
-    predicted_volatility_h: float
-    ltr_score: float
-    risk_adjusted_score: float
-    rank_q: float
-    rank_ltr: float
+    predicted_return_log_h: float | None
+    predicted_log_volatility_h: float | None
+    predicted_volatility_h: float | None
+    ltr_score: float | None
+    risk_adjusted_score: float | None
+    rank_q: float | None
+    rank_ltr: float | None
     fused_rank_cost: float
     final_rank: int
-    volatility_floor_applied: bool
+    volatility_floor_applied: bool | None
 
 
 @dataclass(frozen=True)

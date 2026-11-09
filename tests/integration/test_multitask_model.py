@@ -23,7 +23,7 @@ def config():
         attention_heads=3,
         feedforward_size=20,
         fusion_hidden_size=14,
-        head_hidden_size=7,
+        head_hidden_sizes=((7,), (7,), (7,)),
         dropout=0,
     )
 
@@ -131,7 +131,7 @@ def test_weighted_task_losses_support_one_optimizer_step_with_nonfinite_padding(
         assert torch.isfinite(parameter.grad).all(), name
     optimizer.step()
     for component in (
-        "temporal_encoder", "cross_sectional_encoder", "fusion", *OUTPUT_HEADS.values()
+        "temporal_encoder", "cross_sectional_encoder", "fusion", "heads.return", "heads.log_volatility", "heads.ranking"
     ):
         assert any(
             not torch.equal(parameter, before[name])

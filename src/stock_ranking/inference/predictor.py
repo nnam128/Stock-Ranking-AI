@@ -12,7 +12,7 @@ from .contracts import (
     QueryRanking, RankedPrediction, TargetTransforms,
 )
 from .rank_fusion import fuse_ranks
-from .scoring import recover_and_score
+from .scoring import recover_and_score, recover_return, recover_volatility
 
 
 class PredictionPostprocessor:
@@ -30,6 +30,8 @@ class PredictionPostprocessor:
         the model's attention context. All scalar postprocessing runs on CPU.
         """
         outputs.validate()
+        if set(self.config.required_heads) - outputs.predictions.keys():
+            raise ValueError("enabled heads do not support the configured fusion_weight")
         if len(metadata) != outputs.valid_mask.shape[0]:
             raise ValueError("metadata must contain one entry per query")
         if candidate_mask is None:
@@ -40,9 +42,11 @@ class PredictionPostprocessor:
             raise ValueError("candidate_mask must share the output device")
         valid = outputs.valid_mask.detach().cpu()
         candidates = (candidate_mask & outputs.valid_mask).detach().cpu()
-        returns = outputs.standardized_return.detach().cpu()
-        log_vols = outputs.standardized_log_volatility.detach().cpu()
-        scores = outputs.ltr_score.detach().cpu()
+        columns = {name: values.detach().cpu() for name, values in outputs.predictions.items()
+                   if name in ("return", "log_volatility", "ranking")}
+        returns = columns.get("return")
+        log_vols = columns.get("log_volatility")
+        scores = columns.get("ranking")
         rankings = []
         for query, info in enumerate(metadata):
             if len(info.tickers) != valid.shape[1]:
@@ -57,20 +61,33 @@ class PredictionPostprocessor:
                 rankings.append(QueryRanking(info.signal_date, self.config.horizon, self.config.top_k,
                                              len(indices), "insufficient_candidates", ()))
                 continue
-            recovered = [recover_and_score(
-                returns[query, i, 0].item(), log_vols[query, i, 0].item(), self.transforms,
-                info.risk_free_return, self.config.volatility_floor,
-            ) for i in indices]
+            recovered = []
+            for i in indices:
+                if returns is not None and log_vols is not None:
+                    values = recover_and_score(
+                        returns[query, i, 0].item(), log_vols[query, i, 0].item(), self.transforms,
+                        info.risk_free_return, self.config.volatility_floor,
+                    )
+                else:
+                    r = log_v = v = None
+                    if returns is not None:
+                        r = recover_return(returns[query, i, 0].item(), self.transforms)
+                    if log_vols is not None:
+                        log_v, v = recover_volatility(log_vols[query, i, 0].item(), self.transforms)
+                    values = (r, log_v, v, None)
+                recovered.append(values)
             tickers = [info.tickers[i] for i in indices]
-            ltr = [scores[query, i, 0].item() for i in indices]
-            fused = fuse_ranks([value[3] for value in recovered], ltr, tickers, self.config.fusion_weight)
+            ltr = [scores[query, i, 0].item() for i in indices] if scores is not None else None
+            risk_scores = [value[3] for value in recovered] if returns is not None and log_vols is not None else None
+            fused = fuse_ranks(risk_scores, ltr, tickers, self.config.fusion_weight)
             items = []
             for final_rank, i in enumerate(fused.order, start=1):
                 predicted_return, log_volatility, volatility, q = recovered[i]
                 items.append(RankedPrediction(
-                    tickers[i], predicted_return, log_volatility, volatility, ltr[i], q,
-                    fused.rank_q[i], fused.rank_ltr[i], fused.costs[i], final_rank,
-                    volatility < self.config.volatility_floor,
+                    tickers[i], predicted_return, log_volatility, volatility, ltr[i] if ltr is not None else None, q,
+                    fused.rank_q[i] if fused.rank_q is not None else None,
+                    fused.rank_ltr[i] if fused.rank_ltr is not None else None, fused.costs[i], final_rank,
+                    volatility < self.config.volatility_floor if volatility is not None else None,
                 ))
             rankings.append(QueryRanking(info.signal_date, self.config.horizon, self.config.top_k,
                                          len(indices), "ok", tuple(items)))
@@ -101,6 +118,8 @@ class Predictor:
             raise ValueError("feature schema dimensions must match model config")
         if self.manifest.horizon != self.postprocessor.config.horizon:
             raise ValueError("inference horizon must match training manifest")
+        if set(self.postprocessor.config.required_heads) - self.model.heads.keys():
+            raise ValueError("enabled heads do not support the configured fusion_weight")
 
     @torch.inference_mode()
     def predict(
