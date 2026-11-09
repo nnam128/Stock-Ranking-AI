@@ -15,6 +15,9 @@ Các phần được tách thành commit để cùng rà soát:
 3. LayerNorm từng nhánh, concat + MLP fusion, ba head và model hoàn chỉnh (đã triển khai).
 4. Kiểm tra permutation, padding, gradient end-to-end và lưu/nạp state_dict (đã triển khai).
 
+Loss theo proposal được triển khai sau bốn phần backbone, xem
+[quy ước loss đa nhiệm](002_multitask_losses.md).
+
 Chưa có model concrete, loss, trainer hoặc suy luận hoàn chỉnh trong phần 1.
 Chưa triển khai feature engineering, dataset, nguồn dữ liệu hay target transforms.
 Các abstract class hiện có là điểm mở rộng cho các thành phần neural model;
