@@ -5,9 +5,12 @@ from collections.abc import Sequence
 import torch
 from torch import Tensor
 
-from stock_ranking.models import ModelOutputs
+from stock_ranking.models import ModelInputs, ModelOutputs, MultitaskRankingModel
 
-from .contracts import InferenceConfig, QueryMetadata, QueryRanking, RankedPrediction, TargetTransforms
+from .contracts import (
+    FeatureSchema, InferenceConfig, InferenceManifest, QueryMetadata,
+    QueryRanking, RankedPrediction, TargetTransforms,
+)
 from .rank_fusion import fuse_ranks
 from .scoring import recover_and_score
 
@@ -72,3 +75,51 @@ class PredictionPostprocessor:
             rankings.append(QueryRanking(info.signal_date, self.config.horizon, self.config.top_k,
                                          len(indices), "ok", tuple(items)))
         return tuple(rankings)
+
+
+class Predictor:
+    """Own a model and its fold artifacts for inference on prepared tensors.
+
+    predict() sets the owned model to eval and leaves it there. Inputs must use
+    the model's floating dtype; tensors and candidate masks are moved to its device.
+    No future labels or feature/data implementation is required.
+    """
+
+    def __init__(
+        self, model: MultitaskRankingModel, postprocessor: PredictionPostprocessor,
+        manifest: InferenceManifest,
+    ) -> None:
+        self.model = model
+        self.postprocessor = postprocessor
+        self.manifest = manifest
+        self.validate()
+
+    def validate(self) -> None:
+        schema = self.manifest.feature_schema
+        if (len(schema.temporal_features) != self.model.config.temporal_features
+                or len(schema.snapshot_features) != self.model.config.snapshot_features):
+            raise ValueError("feature schema dimensions must match model config")
+        if self.manifest.horizon != self.postprocessor.config.horizon:
+            raise ValueError("inference horizon must match training manifest")
+
+    @torch.inference_mode()
+    def predict(
+        self, inputs: ModelInputs, metadata: Sequence[QueryMetadata],
+        *, feature_schema: FeatureSchema, candidate_mask: Tensor | None = None,
+    ) -> tuple[QueryRanking, ...]:
+        self.validate()
+        if feature_schema != self.manifest.feature_schema:
+            raise ValueError("input feature schema must match checkpoint feature order and lookback")
+        if inputs.temporal.ndim != 4 or inputs.temporal.shape[2] != feature_schema.lookback:
+            raise ValueError("input history length must match checkpoint lookback")
+        parameter = next(self.model.parameters())
+        if inputs.temporal.dtype != parameter.dtype or inputs.snapshot.dtype != parameter.dtype:
+            raise ValueError("input feature dtype must match model parameter dtype")
+        moved = ModelInputs(
+            inputs.temporal.to(parameter.device), inputs.snapshot.to(parameter.device),
+            inputs.valid_mask.to(parameter.device),
+        )
+        if candidate_mask is not None:
+            candidate_mask = candidate_mask.to(parameter.device)
+        self.model.eval()
+        return self.postprocessor.process(self.model(moved), metadata, candidate_mask=candidate_mask)

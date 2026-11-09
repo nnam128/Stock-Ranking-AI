@@ -3,6 +3,8 @@
 Phần này triển khai hậu xử lý và metric chọn epoch theo mục 4, 6 và 7 của proposal
 v6. Model forward không thay đổi; inference và validation dùng chung
 `PredictionPostprocessor`. README tiếp tục để trống.
+Checkpoint kèm artifacts và predictor được bổ sung sau bước này, xem
+[inference checkpoint](005_inference_checkpoint.md).
 
 ## Artifacts và metadata đầu vào
 

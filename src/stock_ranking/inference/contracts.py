@@ -85,3 +85,43 @@ class QueryRanking:
     @property
     def top_k_items(self) -> tuple[RankedPrediction, ...]:
         return self.items[:self.top_k] if self.status == "ok" else ()
+
+
+@dataclass(frozen=True)
+class FeatureSchema:
+    """Ordered feature names and lookback used when this model was trained."""
+
+    temporal_features: tuple[str, ...]
+    snapshot_features: tuple[str, ...]
+    lookback: int
+
+    def __post_init__(self) -> None:
+        if type(self.lookback) is not int or self.lookback <= 0:
+            raise ValueError("lookback must be a positive integer")
+        for name in ("temporal_features", "snapshot_features"):
+            columns = getattr(self, name)
+            if not isinstance(columns, tuple) or not columns:
+                raise ValueError(f"{name} must be a nonempty tuple of feature names")
+            if any(not isinstance(column, str) or not column.strip() for column in columns):
+                raise ValueError(f"{name} must contain nonempty feature names")
+            if len(set(columns)) != len(columns):
+                raise ValueError(f"{name} must contain unique feature names")
+
+
+@dataclass(frozen=True)
+class InferenceManifest:
+    model_version: str
+    data_version: str
+    fold_id: str
+    horizon: int
+    feature_schema: FeatureSchema
+
+    def __post_init__(self) -> None:
+        for name in ("model_version", "data_version", "fold_id"):
+            value = getattr(self, name)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a nonempty string")
+        if type(self.horizon) is not int or self.horizon < 2:
+            raise ValueError("training manifest horizon must be an integer >= 2")
+        if not isinstance(self.feature_schema, FeatureSchema):
+            raise ValueError("feature_schema must be a FeatureSchema")
