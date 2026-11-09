@@ -1,4 +1,4 @@
-"""Public contracts for the stock-ranking neural architecture."""
+"""Public contracts and encoders for the stock-ranking neural architecture."""
 
 from .base import (
     BaseCrossSectionalEncoder,
@@ -9,6 +9,8 @@ from .base import (
 )
 from .config import ModelConfig
 from .contracts import ModelInputs, ModelOutputs
+from .cross_sectional import CrossSectionalTransformerEncoder
+from .temporal import TemporalGRUEncoder
 
 __all__ = [
     "BaseCrossSectionalEncoder",
@@ -16,7 +18,9 @@ __all__ = [
     "BasePredictionHead",
     "BaseRankingModel",
     "BaseTemporalEncoder",
+    "CrossSectionalTransformerEncoder",
     "ModelConfig",
     "ModelInputs",
     "ModelOutputs",
+    "TemporalGRUEncoder",
 ]

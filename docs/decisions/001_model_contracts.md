@@ -4,8 +4,9 @@
 
 Phần 1 thiết lập package Python, config kiến trúc và abstract class cho model.
 Căn cứ là mục 2–5 và phụ lục B của `proposal_stock_ranking_public_v6.docx`
-trong thư mục cha của repository. README và PROJECT_STRUCTURE hiện có vẫn mô tả
-khung v5; tài liệu này ghi lại quyết định triển khai theo v6 cho phần backbone.
+trong thư mục cha của repository. PROJECT_STRUCTURE hiện có vẫn mô tả khung v5;
+tài liệu này ghi lại quyết định triển khai theo v6 cho phần backbone. README để
+trống theo yêu cầu và chỉ cập nhật sau khi hoàn tất triển khai.
 
 Các phần tiếp theo được tách thành commit để cùng rà soát:
 
@@ -93,3 +94,25 @@ Các validator là kiểm tra boundary có chủ đích, có thể đồng bộ 
 tra giá trị. Gọi chúng khi chuẩn bị/kiểm tra batch; không mặc định chạy lặp ở
 từng lớp neural. Test hiện tại kiểm tra contract và khả năng subclass tích hợp
 với autograd/state_dict; chưa chứng minh backbone concrete hoạt động.
+
+## Phần 2 đã triển khai hai encoder
+
+`TemporalGRUEncoder` trong `models/temporal.py` gộp B và N thành batch chuỗi,
+chạy cùng GRU cho mọi mã, rồi lấy hidden state cuối của layer cuối. Dropout áp
+dụng lên embedding đầu ra, và giữa các GRU layer nếu cấu hình nhiều hơn một layer.
+
+`CrossSectionalTransformerEncoder` trong `models/cross_sectional.py` chiếu
+snapshot về `cross_hidden_size`, rồi chạy các encoder block có GELU và LayerNorm
+sau residual. Mỗi block được khởi tạo độc lập. Không có positional encoding,
+causal mask hoặc attention giữa các ngày. LayerNorm từng nhánh trước concat
+vẫn thuộc fusion ở phần 3.
+
+Hai encoder nhận tensor và mask theo contract; caller phải kiểm tra batch bằng
+`ModelInputs.validate(config)` trước khi forward. Không lặp kiểm tra giá trị ở
+mỗi lớp. Padding được thay bằng 0 trước GRU/projection; invalid keys bị loại khỏi
+attention; embedding ở vị trí mask False được trả về 0 và không có ý nghĩa dự báo.
+
+Test phần 2 kiểm tra shape theo config, permutation trong eval/inference, tách
+query, padding NaN/Inf, bỏ/thêm padding, gradient trong train, nhiều layer,
+float64, tensor không contiguous và query một mã. Đây là kiểm tra hai encoder;
+chưa có fusion, ba head, forward của model tổng hoặc huấn luyện trên dữ liệu thật.
