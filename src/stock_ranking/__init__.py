@@ -1,0 +1,1 @@
+"""Stock ranking research components."""

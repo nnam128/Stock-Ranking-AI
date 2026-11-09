@@ -1,0 +1,131 @@
+"""Training boundaries for future data preparation and final-ranking validation."""
+
+from abc import ABC, abstractmethod
+from collections.abc import Iterable
+from dataclasses import dataclass, fields
+import math
+
+import torch
+
+from stock_ranking.losses import MultitaskTargets
+from stock_ranking.models import BaseRankingModel, ModelInputs
+
+
+def _positive_integer(name: str, value: int) -> None:
+    if type(value) is not int or value <= 0:
+        raise ValueError(f"{name} must be a positive integer")
+
+
+def _finite_number(name: str, value: float, *, positive: bool = False) -> None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise ValueError(f"{name} must be finite and numeric")
+    if value < 0 or (positive and value == 0):
+        raise ValueError(f"{name} is outside its allowed range")
+
+
+@dataclass(frozen=True)
+class TrainingConfig:
+    max_epochs: int = 50
+    patience: int = 8
+    min_delta: float = 0.0
+    learning_rate: float = 3e-4
+    weight_decay: float = 1e-4
+    max_grad_norm: float = 1.0
+
+    def __post_init__(self) -> None:
+        _positive_integer("max_epochs", self.max_epochs)
+        _positive_integer("patience", self.patience)
+        for name in ("min_delta", "weight_decay"):
+            _finite_number(name, getattr(self, name))
+        for name in ("learning_rate", "max_grad_norm"):
+            _finite_number(name, getattr(self, name), positive=True)
+
+
+@dataclass(frozen=True)
+class TrainingBatch:
+    inputs: ModelInputs
+    targets: MultitaskTargets
+
+    def to(self, device: str | torch.device) -> "TrainingBatch":
+        """Move feature, label and mask tensors together, preserving dtype."""
+        return TrainingBatch(
+            ModelInputs(**{
+                field.name: getattr(self.inputs, field.name).to(device)
+                for field in fields(ModelInputs)
+            }),
+            MultitaskTargets(**{
+                field.name: getattr(self.targets, field.name).to(device)
+                for field in fields(MultitaskTargets)
+            }),
+        )
+
+
+class BaseBatchSource(ABC):
+    @abstractmethod
+    def iter_batches(self, epoch: int) -> Iterable[TrainingBatch]:
+        """Return a fresh iterable for this 1-based epoch, without mixing queries.
+
+        Source implementations own splits, ticker alignment and preprocessing.
+        Each query is a complete signal date, even when multiple queries are batched.
+        """
+
+
+@dataclass(frozen=True)
+class ValidationResult:
+    final_ndcg: float
+    queries_used: int
+    top_k: int
+
+    def __post_init__(self) -> None:
+        _finite_number("final_ndcg", self.final_ndcg)
+        if self.final_ndcg > 1:
+            raise ValueError("final_ndcg must be in [0, 1]")
+        _positive_integer("queries_used", self.queries_used)
+        _positive_integer("top_k", self.top_k)
+
+
+class BaseValidator(ABC):
+    @abstractmethod
+    def evaluate(self, model: BaseRankingModel) -> ValidationResult:
+        """Evaluate held-out validation queries using the final ranking policy.
+
+        Apply train-fold inverse transforms, risk-adjusted scoring and rank fusion
+        exactly as inference, then average linear-gain NDCG@K across usable queries.
+        The trainer supplies eval mode and inference_mode; never fit on validation
+        or evaluate the test split here. Data and transforms belong to the validator.
+        """
+
+
+@dataclass(frozen=True)
+class TaskLossSummary:
+    mean: float | None
+    queries_used: int
+    queries_skipped: int
+
+
+@dataclass(frozen=True)
+class EpochMetrics:
+    batches_seen: int
+    optimizer_steps: int
+    skipped_batches: int
+    return_loss: TaskLossSummary
+    log_volatility_loss: TaskLossSummary
+    ranking_loss: TaskLossSummary
+    total_loss: float
+    max_pre_clip_grad_norm: float
+
+
+@dataclass(frozen=True)
+class EpochRecord:
+    epoch: int
+    training: EpochMetrics
+    validation: ValidationResult
+    improved: bool
+
+
+@dataclass(frozen=True)
+class FitResult:
+    history: tuple[EpochRecord, ...]
+    best_epoch: int
+    best_ndcg: float
+    stopped_early: bool
