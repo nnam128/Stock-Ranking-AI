@@ -1,0 +1,64 @@
+{
+  "VN30": [
+    "ACB.VN", // Asia Commercial Joint Stock Bank
+    "BID.VN", // Joint Stock Commercial Bank for Investment and Development of Vietnam (BIDV)
+    "CTG.VN", // Vietnam Joint Stock Commercial Bank for Industry and Trade (VietinBank)
+    "DGC.VN", // Duc Giang Chemicals Group JSC
+    "FPT.VN", // FPT Corporation
+    "GAS.VN", // PetroVietnam Gas Joint Stock Corporation
+    "GVR.VN", // Vietnam Rubber Group - JSC
+    "HDB.VN", // Ho Chi Minh City Development Joint Stock Commercial Bank (HDBank)
+    "HPG.VN", // Hoa Phat Group JSC
+    "LPB.VN", // Loc Phat Vietnam Joint Stock Commercial Bank
+    "MBB.VN", // Military Commercial Joint Stock Bank (MB Bank)
+    "MSN.VN", // Masan Group Corporation
+    "MWG.VN", // Mobile World Investment Corporation
+    "PLX.VN", // Vietnam National Petroleum Group (Petrolimex)
+    "SAB.VN", // Saigon Beer-Alcohol-Beverage Corporation (SABECO)
+    "SHB.VN", // Saigon-Hanoi Bank
+    "SSB.VN", // Southeast Asia Commercial Joint Stock Bank (SeABank)
+    "SSI.VN", // SSI Securities Corporation
+    "STB.VN", // Saigon Thuong Tin Commercial Joint Stock Bank (Sacombank)
+    "TCB.VN", // Vietnam Technological and Commercial Joint Stock Bank (Techcombank)
+    "TPB.VN", // Tien Phong Commercial Joint Stock Bank (TPBank)
+    "VCB.VN", // Joint Stock Commercial Bank for Foreign Trade of Vietnam (Vietcombank)
+    "VIB.VN", // Vietnam International Commercial Joint Stock Bank
+    "VIC.VN", // Vingroup JSC
+    "VHM.VN", // Vinhomes JSC
+    "VJC.VN", // Vietjet Aviation JSC
+    "VNM.VN", // Vietnam Dairy Products JSC (Vinamilk)
+    "VPB.VN", // Vietnam Prosperity Joint Stock Commercial Bank (VPBank)
+    "VPL.VN", // Vinpearl JSC
+    "VRE.VN"  // Vincom Retail JSC
+  ],
+    "nasdaq": [
+    "AAPL",  // Apple Inc.
+    "MSFT",  // Microsoft Corporation
+    "NVDA",  // NVIDIA Corporation
+    "AMZN",  // Amazon.com, Inc.
+    "GOOGL", // Alphabet Inc. Class A
+    "GOOG",  // Alphabet Inc. Class C
+    "META",  // Meta Platforms, Inc.
+    "TSLA",  // Tesla, Inc.
+    "AVGO",  // Broadcom Inc.
+    "COST",  // Costco Wholesale Corporation
+    "NFLX",  // Netflix, Inc.
+    "AMD",   // Advanced Micro Devices, Inc.
+    "INTC",  // Intel Corporation
+    "QCOM",  // QUALCOMM Incorporated
+    "ADBE",  // Adobe Inc.
+    "CSCO",  // Cisco Systems, Inc.
+    "PEP",   // PepsiCo, Inc.
+    "AMGN",  // Amgen Inc.
+    "SBUX",  // Starbucks Corporation
+    "ISRG"   // Intuitive Surgical, Inc.
+  ],
+  "market": [
+    "SPY", // SPDR S&P 500 ETF Trust
+    "XLK", // Technology Select Sector SPDR Fund
+    "XLC", // Communication Services Select Sector SPDR Fund
+    "XLY", // Consumer Discretionary Select Sector SPDR Fund
+    "XLP", // Consumer Staples Select Sector SPDR Fund
+    "XLV"  // Health Care Select Sector SPDR Fund
+  ]
+}
