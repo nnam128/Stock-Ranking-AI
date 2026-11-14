@@ -43,7 +43,7 @@ class ModelInputs:
     snapshot: Tensor
     valid_mask: Tensor
 
-    def validate(self, config: ModelConfig) -> None:
+    def validate(self, config: ModelConfig, *, lookback: int | None = None) -> None:
         """Check at the pipeline boundary, before forward; does not mutate tensors.
 
         Padded values may be nonfinite. Concrete encoders must replace them before
@@ -61,6 +61,11 @@ class ModelInputs:
             raise ValueError("temporal must have shape [B, N, L>0, temporal_features]")
         if self.snapshot.shape != (batch_size, tickers, config.snapshot_features):
             raise ValueError("snapshot must have shape [B, N, snapshot_features]")
+        if lookback is not None:
+            if type(lookback) is not int or lookback <= 0:
+                raise ValueError("lookback must be a positive integer")
+            if self.temporal.shape[2] != lookback:
+                raise ValueError("temporal history length must match feature-schema lookback")
         for name in ("temporal", "snapshot"):
             _validate_values(name, getattr(self, name), self.valid_mask)
         if self.temporal.dtype != self.snapshot.dtype:
