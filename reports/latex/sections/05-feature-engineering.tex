@@ -1,27 +1,385 @@
-% Outline only. Replace each prompt when evidence and content are ready.
 \section{Feature Engineering and Selection}
 \label{sec:feature-engineering}
 
-\subsection{Temporal Features for the GRU}
-\label{subsec:05-feature-engineering-1}
-\placeholder{Document the temporal shortlist, rolling windows, lag conventions, and branch feature order.}
+The feature design describes both the recent behaviour of an individual stock
+and its position within the investment universe on a signal date. Following the
+project's feature-grouping specification dated 10 November 2026, the catalogue
+contains 48 feature identifiers organised into six functional groups:
+price, momentum and trend; volatility and downside risk; volume and liquidity;
+market and sector relative performance; group context; and fundamentals and size.
+Table~\ref{tab:feature-functional-groups} summarises this classification.
 
-\subsection{Snapshot Features for the Transformer}
-\label{subsec:05-feature-engineering-2}
-\placeholder{Describe per-stock snapshot attributes and relative cross-sectional representations.}
+Functional grouping and model-input allocation describe different aspects of
+the same catalogue. The six groups explain what each feature measures, whereas
+the temporal and snapshot branches determine how its values are presented to
+the model. The full schema assigns T01--T10 to the temporal branch and the
+remaining 38 identifiers to the snapshot branch. These counts describe the
+catalogue, not a claim that all features are available or independently
+informative in every experiment. Appendix~\ref{sec:feature-manifest} provides
+the complete feature dictionary and implementation conventions.
 
-\subsection{Query-level Context}
-\label{subsec:05-feature-engineering-3}
-\placeholder{Document context shared by all stocks and its alignment with per-stock tokens.}
+\begin{table}[htbp]
+\centering
+\caption{Functional feature groups and allocation in the full input schema.}
+\label{tab:feature-functional-groups}
+\begin{tabularx}{\textwidth}{Yrrr}
+\toprule
+Functional group & IDs & Temporal & Snapshot \\
+\midrule
+OHLCV---Price, Momentum \& Trend & 18 & 6 & 12 \\
+Volatility \& Downside Risk & 8 & 2 & 6 \\
+OHLCV---Volume \& Liquidity & 8 & 2 & 6 \\
+Market \& Sector Relative & 4 & 0 & 4 \\
+Group / Market Context & 7 & 0 & 7 \\
+Fundamental \& Size & 3 & 0 & 3 \\
+\midrule
+Total & 48 & 10 & 38 \\
+\bottomrule
+\end{tabularx}
+\end{table}
 
-\subsection{Scaling, Warm-up, and Feature Masks}
-\label{subsec:05-feature-engineering-4}
-\placeholder{Specify training-fitted transforms, insufficient-history handling, and valid-feature rules.}
+\subsection{Notation and Information Availability}
+\label{subsec:feature-notation}
 
-\subsection{Feature-selection Protocol}
-\label{subsec:05-feature-engineering-5}
-\placeholder{Describe train-based screening and validation-only selection before locking the test configuration.}
+Let $i$ denote a stock, $m$ a market and $t$ a trading session. A ranking query
+is the set $\mathcal{Q}_{m,t}$ of eligible stocks in that market on that date.
+US and VN stocks are never combined when calculating query statistics.
+Eligibility uses information available by the signal cutoff, including
+observed prices, consistency checks and any explicitly supplied universe mask;
+future returns and future survival do not determine this set. A stock may
+contribute to a query statistic even if another feature required by the model
+is missing. Each statistic uses the finite observations of its own input.
 
-\subsection{Optional Feature Extensions}
-\label{subsec:05-feature-engineering-6}
-\placeholder{Reserve pairwise relations and external financial features as separately evaluated extensions.}
+The symbols $O$, $H$, $L$, $P$, $A$ and $V$ denote raw Open, High, Low, Close,
+Adjusted Close and volume, respectively. Subscripts are omitted when the stock
+and session are clear. The $k$-session log return is
+\begin{equation}
+r^{(k)}_{i,t}=\log\!\left(\frac{A_{i,t}}{A_{i,t-k}}\right),
+\qquad r_{i,t}=r^{(1)}_{i,t}.
+\label{eq:feature-log-return}
+\end{equation}
+The operators $\operatorname{MA}_w$ and $\operatorname{sd}_w$ use the last $w$
+trading sessions, including $t$, with complete windows. The default standard
+deviation uses divisor $w$ (\texttt{ddof=0}). For a stock-level quantity $x$,
+define its relative representation as
+\begin{equation}
+\operatorname{Rel}_{m,t}(x_i)
+=x_{i,t}-\operatorname{median}_{j\in\mathcal{Q}_{m,t}}x_{j,t}.
+\label{eq:feature-relative}
+\end{equation}
+This transformation expresses a difference from contemporaneous peers; it is
+distinct from scaling with training-set statistics.
+
+All features are constructed after the close of session $t$ from observations
+available by that cutoff. Historical windows retain missing sessions rather
+than compressing time. The current default uses raw OHLC for technical price
+indicators and Adjusted Close for returns. A configurable adjusted technical
+price basis applies $A/P$ consistently to cross-session OHLC calculations.
+Raw price windows can contain split discontinuities, so the chosen adjustment
+policy must be recorded. An adjusted vendor history alone does not establish
+point-in-time availability of past adjustments.
+
+\subsection{OHLCV---Price, Momentum \& Trend}
+\label{subsec:feature-price}
+
+This group contains 18 identifiers describing price movement, trend and
+position within a recent price range. T01--T03 measure log returns over one,
+five and twenty sessions. Multiple horizons allow the inputs to distinguish
+an isolated daily move from a more sustained change. T07 measures the
+distance from the twenty-session moving average, while T08 and T09 describe
+the current trading session:
+\begin{equation}
+\mathrm{T07}=\frac{P_t}{\operatorname{MA}_{20}(P)_t}-1,
+\qquad
+\mathrm{T08}=\frac{H_t-L_t}{P_t},
+\qquad
+\mathrm{T09}=\frac{P_t-O_t}{O_t}.
+\end{equation}
+The last two quantities distinguish intraday range from the signed
+Open-to-Close movement. They are dimensionless, so their magnitudes do not
+depend directly on the nominal stock price.
+
+The snapshot representations include scaled returns C01--C03, peer-relative
+five-session momentum C04/U02, peer-relative twenty-session momentum U03,
+and peer-relative moving-average distance C09. U26 compares MA5 with MA20;
+U27 measures the slope of log price over twenty sessions, normalised by
+recent return volatility before peer comparison. U28, U30 and U31 describe
+relative RSI, Bollinger-band position and position within the rolling
+High--Low range, respectively. Their exact definitions appear in
+Table~\ref{tab:manifest-price}.
+
+These features capture different descriptions of price history, without
+assuming that a high value must predict a high future return. For example,
+an elevated RSI can describe either persistent strength or an unusually
+extended move; the predictive relationship must be assessed on held-out
+dates. C04 and U02 are retained as separate catalogue IDs despite having
+identical formulas. They do not constitute independent information.
+
+\subsection{Volatility \& Downside Risk}
+\label{subsec:feature-risk}
+
+The eight identifiers in this group describe the magnitude and asymmetry of
+historical risk. T04 is the standard deviation of twenty daily log returns.
+T10 measures the largest peak-to-subsequent-trough loss inside a twenty-session
+price window:
+\begin{equation}
+\mathrm{T10}_{i,t}
+=\max_{t-19\leq u\leq v\leq t}
+\left(1-\frac{P_{i,v}}{P_{i,u}}\right).
+\label{eq:feature-drawdown}
+\end{equation}
+Allowing $u=v$ makes this quantity nonnegative. It is the maximum drawdown
+within the window, not only the current distance below a rolling maximum:
+a recovered stock can still have a positive T10.
+
+C05 supplies train-scaled T04, while C06 and U12 express volatility and
+drawdown relative to the query median. U11 measures downside variation using
+the root mean square of the negative parts of returns:
+\begin{equation}
+\mathrm{U11}_{i,t}=\operatorname{Rel}_{m,t}\!\left(
+\sqrt{\frac{1}{20}\sum_{s=t-19}^{t}\min(r_{i,s},0)^2}\right).
+\end{equation}
+Positive returns contribute zero; this is not a standard deviation calculated
+only over negative observations. U13 divides fourteen-session average true
+range by price and then subtracts its query median. U15 compares five-session
+with twenty-session return volatility, using
+$\operatorname{Rel}(\operatorname{sd}_5(r)/\operatorname{sd}_{20}(r)-1)$.
+The default ATR smoothing is a simple moving average; Wilder smoothing is
+an explicit alternative. All these quantities describe historical inputs;
+future volatility used as a training target is constructed separately.
+
+\subsection{OHLCV---Volume \& Liquidity}
+\label{subsec:feature-liquidity}
+
+This group contains eight identifiers that describe trading activity and
+its distribution across stocks. Estimated daily traded value is
+$DV_{i,t}=P_{i,t}V_{i,t}$. T05 applies $\log(1+DV)$ to reduce the scale of
+large trading-value observations, and T06 compares current volume with its
+twenty-session average. C07 and C08 subtract the contemporaneous query
+medians of T05 and T06. These measures distinguish a stock's trading scale
+from activity that is unusually high relative to its own history or peers.
+
+U18 measures a stock's share of observed traded value in the query:
+\begin{equation}
+\mathrm{U18}_{i,t}=\frac{DV_{i,t}}
+{\sum_{j\in\mathcal{Q}_{m,t}}DV_{j,t}}.
+\end{equation}
+Consequently, changing the universe changes U18 even when an individual
+stock's trading value is unchanged. U20 and U21 compare five-session with
+twenty-session averages of volume and traded value, respectively, and
+express the resulting ratios relative to the query median.
+
+U24 describes the relative frequency of nearly unchanged adjusted prices
+over twenty sessions. The current implementation counts a return as zero
+when $|r|\leq 10^{-12}$ and requires a finite return and positive volume for
+every observation in the window. Missing or zero-volume observations are
+not interpreted as genuine zero returns. The group supplies activity-based
+proxies rather than direct spread or market-depth measurements; $P V$ is
+also an estimate rather than trade-by-trade traded value. Currency and
+volume units must remain consistent within each market.
+
+\subsection{Market \& Sector Relative}
+\label{subsec:feature-benchmark}
+
+The four identifiers in this group separate a stock's performance from
+movements in an external benchmark. C10 subtracts the market's five-session
+log return from T02. U06 generalises the comparison to a configurable
+horizon, and U07 uses a sector benchmark:
+\begin{equation}
+\mathrm{U06}_{i,t}=r^{(h_m)}_{i,t}-r^{(h_m)}_{m,t},
+\qquad
+\mathrm{U07}_{i,t}=r^{(h_s)}_{i,t}-r^{(h_s)}_{s(i,t),t}.
+\end{equation}
+Here $s(i,t)$ is the sector membership effective and known at the signal
+date. Both horizons default to five sessions. With the same market
+benchmark and a five-session horizon, U06 and C10 coincide. The return of
+the stock universe is not substituted for a missing external benchmark.
+
+U38 measures residual momentum after estimating a historical market model.
+With default residual horizon $h=20$, an intercept and slope are fitted
+over sixty paired daily stock/market returns ending at $t-h$:
+\begin{equation}
+r_{i,u}=\widehat{\alpha}_{i,t-h}
++\widehat{\beta}_{i,t-h}r_{m,u}+e_{i,u}.
+\end{equation}
+The coefficients are then held fixed to aggregate the next twenty
+historical residuals, through the current signal date:
+\begin{equation}
+\mathrm{U38}_{i,t}=\sum_{u=t-h+1}^{t}
+\left(r_{i,u}-\widehat{\alpha}_{i,t-h}
+-\widehat{\beta}_{i,t-h}r_{m,u}\right).
+\end{equation}
+The estimation and residual windows do not overlap. This construction
+describes price changes unexplained by that estimated market relationship;
+it does not establish abnormal future performance. Benchmark gaps,
+incomplete paired histories or effectively zero benchmark variance produce
+missing values. U07 additionally requires historical sector membership;
+today's membership cannot simply be assigned to earlier dates.
+
+\subsection{Group / Market Context}
+\label{subsec:feature-context}
+
+The seven context features summarise the eligible stock universe at a
+given market/date. G01 measures cross-stock dispersion of one-session
+returns, G02 the fraction of valid returns that are positive, and U41
+their mean. U42 measures median momentum, with five sessions as the current
+default and twenty sessions as a configurable alternative. U44 uses the
+interquartile range of daily returns. U46 measures the fraction of valid
+price/MA20 comparisons above the moving average, and U47 is median
+twenty-session return volatility. Table~\ref{tab:manifest-context} states
+the feature-specific valid sets used in these calculations.
+
+These features distinguish, for example, a broad positive session from one
+where gains are concentrated in a few stocks. Dispersion and IQR describe
+different summaries of cross-stock variation, while return breadth and
+MA20 breadth concern different horizons. However, the statistics refer to
+the chosen query universe, which may cover only part of the overall
+market; the label ``market context'' does not imply complete market coverage.
+
+Every stock in a query receives the same context values in its snapshot
+vector. Such values cannot directly distinguish two stocks in that query.
+Their role is to allow the model to condition its interpretation of
+stock-specific features on the shared environment. Missing observations
+are excluded from the relevant denominator, rather than counted as
+negative returns or failed trend conditions. No predictive benefit of
+these context variables is assumed before ablation experiments.
+
+\subsection{Fundamental \& Size}
+\label{subsec:feature-fundamentals}
+
+The three identifiers in this group add company characteristics that are
+not recoverable from price and volume alone. U57 represents size as
+query-relative log market capitalisation:
+\begin{equation}
+\mathrm{U57}_{i,t}
+=\operatorname{Rel}_{m,t}\!\left(\log(P_{i,t}S_{i,t})\right),
+\end{equation}
+where $S_{i,t}$ is positive shares outstanding with units compatible with
+raw Close. Historical shares and their availability must be verified;
+current shares are not applied retrospectively. The current CSV merge
+matches recorded dates exactly without filling shares between dates, so
+size coverage can be sparse and the recorded date alone does not prove
+historical availability.
+
+U59 is peer-relative trailing-twelve-month earnings yield,
+$\operatorname{Rel}(\mathrm{EPS}_{\mathrm{TTM}}/P)$, and U60 is
+peer-relative return on average equity,
+$\operatorname{Rel}(\mathrm{NI}_{\mathrm{TTM}}/
+[(E_{\mathrm{current}}+E_{\mathrm{previous}})/2])$.
+The implementation retains negative earnings, but requires both supplied
+equity values to be positive and their average to exceed the numerical
+tolerance. Otherwise the corresponding ratio is missing.
+
+Financial records are joined by their first usable date, using only
+releases available by the signal cutoff. A financial period-end date is
+not a substitute for a publication/availability date. The caller must
+provide coherent TTM inputs and paired equity periods. The present
+implementation compares fundamentals with the full market/date query;
+industry-relative comparison would be a separate experimental change.
+Without these sources, U59/U60 remain unavailable; volume, dividends
+or shares outstanding are not substitutes for earnings or equity.
+
+\subsection{Allocation to Temporal and Snapshot Inputs}
+\label{subsec:feature-input-allocation}
+
+For each stock, the temporal branch receives the chronological history of
+T01--T10. The snapshot branch receives C01--C10, G01--G02 and the 26 selected
+U identifiers at the current session. A rolling calculation can therefore
+be a snapshot feature: the distinction concerns the representation given
+to the model, rather than whether historical observations were used to
+calculate it. Shared group context is included in the snapshot vector
+and broadcast to each ticker.
+
+With a lookback of $\ell=60$ sessions, the full input tensors and validity
+mask have dimensions
+\begin{equation}
+\begin{aligned}
+\operatorname{shape}(X^{\mathrm{time}})&=(B,N,60,10),\\
+\operatorname{shape}(X^{\mathrm{snap}})&=(B,N,38),
+\qquad M\in\{0,1\}^{B\times N}.
+\end{aligned}
+\end{equation}
+Here $B$ counts signal-date queries and $N$ is the padded ticker-axis size.
+Histories run from oldest to newest. The two branches, mask and metadata
+use exactly the same ticker order, and batches do not mix markets.
+Subsets of the catalogue change the feature dimensions explicitly through
+the saved schema. The functional grouping used in this section does not
+change the canonical order recorded in the manifest.
+
+\subsection{Scaling, Warm-up and Missing-feature Policy}
+\label{subsec:feature-preprocessing}
+
+Only C01, C02, C03 and C05 use the fitted feature scaler. For their source
+quantity $x$, the transformation in market $m$ is
+\begin{equation}
+Z_{m,\mathrm{train}}(x_{i,t})=
+\frac{x_{i,t}-\mu_{m,\mathrm{train}}(x)}
+{\sigma_{m,\mathrm{train}}(x)+\varepsilon},
+\qquad \varepsilon=10^{-8}.
+\label{eq:feature-train-scaling}
+\end{equation}
+Statistics use finite training-period observations and remain fixed for
+validation and test. Cross-sectional subtraction instead uses only the
+current query; it does not fit parameters on future dates. The current
+pipeline does not automatically standardise the remaining 44 IDs.
+
+The price panel is aligned to a market-specific session calendar before
+rolling calculations. Missing sessions and invalid observations remain
+explicit. Neither unavailable external features nor prices, shares or
+benchmark gaps are filled. Rolling indicators need their own warm-up
+before the complete temporal lookback can be assembled. For example,
+twenty daily returns require twenty-one consecutive adjusted prices;
+sixty temporal feature rows containing that volatility require earlier
+history beyond the sixty input sessions. U38 additionally needs sixty
+estimation returns followed by twenty residual returns.
+
+A stock has $M_{b,i}=1$ only if every selected temporal value across the
+lookback and every selected snapshot value is finite. There is no separate
+per-feature or per-timestep mask. Excluded positions can retain missing
+values, which the model masks before computation. Queries with fewer than
+the configured minimum valid stocks (default 20) are skipped and counted
+in the query-coverage report. Input validity is separate from availability
+of future task labels.
+
+Computing all 48 columns does not guarantee usable full-schema queries.
+Six IDs depend on external benchmark or financial tables, and U57 depends
+on sparse historical shares. The saved EDA output reports zero usable
+full-schema queries for both markets under the recorded inputs. This is
+an availability limitation, not evidence that the model or these feature
+groups have been evaluated successfully. An experiment must either supply
+the missing sources or declare a smaller feature schema explicitly.
+
+\subsection{Feature Selection and Reproducibility}
+\label{subsec:feature-selection}
+
+The selection protocol first checks source availability, training-period
+coverage, valid-query counts and exact formula duplicates. C04/U02 are
+identical; C10/U06 are identical under the default matched horizon and
+benchmark. Scaled C features also reuse information from the temporal
+branch. Their inclusion can offer a different representation, but the
+catalogue size must not be interpreted as a count of independent signals.
+
+Experiments should compare explicit subsets under the same chronological
+splits and evaluation policy. Planned comparisons include duplicate-free
+variants, removal of each functional group, removal of shared context,
+and temporal-only, snapshot-only and fused models. An architectural
+ablation must be implemented explicitly; emptying one branch's feature
+list is not sufficient for the current two-branch model. Group comparisons
+should report both feature coverage and results on common eligible
+queries, since removing a sparse feature can change the evaluated sample.
+
+Selection decisions and configurable definitions are made on training
+and validation data before the test configuration is locked. In
+particular, U42 currently defaults to five-session momentum, U15 uses
+the five-to-twenty-session volatility ratio minus one, and U24 uses the
+stated zero-return tolerance. These are recorded implementation defaults,
+not conclusions from completed selection experiments. No additional
+feature IDs or measured ablation gains are introduced here.
+
+Each experiment records the ordered feature IDs, lookback, market, price
+basis, rolling and smoothing settings, scaler statistics and training
+interval, calendar source, external-data availability policy and excluded
+features. The feature scaler is saved separately from the model checkpoint,
+whose existing payload includes the feature schema and target transforms.
+Together, these records distinguish the fixed catalogue from the actual
+inputs used by a reproducible model run.
