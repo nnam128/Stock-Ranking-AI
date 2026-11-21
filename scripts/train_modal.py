@@ -1,4 +1,4 @@
-"""Run: .venv/bin/python -m modal run scripts/train_modal.py --epochs 20"""
+"""Run: .venv/bin/python -m modal run scripts/train_modal.py --variant deep --epochs 20"""
 
 from datetime import datetime, timezone
 import hashlib
@@ -13,7 +13,10 @@ import modal
 ROOT = Path(__file__).resolve().parents[1]
 REMOTE = Path("/workspace")
 RUNS = Path("/runs")
-EXPERIMENT = "configs/experiments/us47_modal_pilot.json"
+EXPERIMENTS = {
+    "pilot": "configs/experiments/us47_modal_pilot.json",
+    "deep": "configs/experiments/us47_modal_deep.json",
+}
 volume = modal.Volume.from_name("stock-ranking-training-runs", create_if_missing=True)
 image = (
     modal.Image.debian_slim(python_version="3.11")
@@ -25,7 +28,7 @@ image = (
     .add_local_file(ROOT / "pyproject.toml", str(REMOTE / "pyproject.toml"))
 )
 for relative in (
-    EXPERIMENT, "configs/data/us_47_h5.json",
+    *EXPERIMENTS.values(), "configs/data/us_47_h5.json",
     "data/processed/features/US_features.parquet",
     "data/processed/features/feature_manifest.json", "data/interim/US_cleaned.parquet",
 ):
@@ -35,7 +38,8 @@ app = modal.App("stock-ranking-backbone-pilot", image=image)
 
 
 @app.function(gpu="T4", cpu=2, memory=4096, timeout=1200, volumes={str(RUNS): volume})
-def train(run_id: str, epochs: int, source_revision: str, source_hashes: dict):
+def train(run_id: str, epochs: int, source_revision: str, source_hashes: dict, variant: str):
+    experiment = EXPERIMENTS[variant]
     for relative, expected in source_hashes.items():
         content = (REMOTE / relative).read_bytes()
         actual = hashlib.sha256(content).hexdigest()
@@ -46,7 +50,7 @@ def train(run_id: str, epochs: int, source_revision: str, source_hashes: dict):
 
     torch.set_num_threads(2)
     try:
-        summary = run_experiment(REMOTE / EXPERIMENT, RUNS / run_id, device="cuda",
+        summary = run_experiment(REMOTE / experiment, RUNS / run_id, device="cuda",
                                  source_revision=source_revision, max_epochs=epochs, persist=volume.commit)
     finally:
         volume.commit()
@@ -55,14 +59,18 @@ def train(run_id: str, epochs: int, source_revision: str, source_hashes: dict):
 
 
 @app.local_entrypoint()
-def main(epochs: int = 20, output_dir: str = "artifacts/modal"):
+def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "pilot"):
     if not 1 <= epochs <= 50:
         raise ValueError("epochs must be between 1 and 50")
-    run_id = "us47-pilot-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:6]
+    if variant not in EXPERIMENTS:
+        raise ValueError(f"variant must be one of {tuple(EXPERIMENTS)}")
+    run_id = f"us47-{variant}-"+datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:6]
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     source_hashes = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
                      for p in (ROOT / "src/stock_ranking").rglob("*.py")}
-    result = train.remote(run_id, epochs, revision, source_hashes)
+    for relative in (*EXPERIMENTS.values(), "configs/data/us_47_h5.json"):
+        source_hashes[relative] = hashlib.sha256((ROOT / relative).read_bytes()).hexdigest()
+    result = train.remote(run_id, epochs, revision, source_hashes, variant)
     destination = Path(output_dir)
     if not destination.is_absolute():
         destination = ROOT / destination
