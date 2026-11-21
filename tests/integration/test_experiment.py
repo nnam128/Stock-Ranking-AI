@@ -1,0 +1,60 @@
+"""Exercise the experiment artifacts with the real data/trainer/checkpoint APIs."""
+
+from pathlib import Path
+import json
+
+import numpy as np
+import pandas as pd
+
+from stock_ranking.data import DateSplit, RankingDataConfig, US_47_FEATURES, prepare_ranking_data
+from stock_ranking.training.experiment import run_experiment
+
+
+def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_path, monkeypatch):
+    dates = pd.bdate_range("2022-01-03", periods=35)
+    frames = []
+    for i, ticker in enumerate(("A", "B", "C")):
+        t = np.arange(len(dates))
+        p = 100+t*.1+np.sin(t*.3+i)
+        frame = pd.DataFrame({"market": "US", "ticker_id": ticker, "date_id": dates,
+                              "open": p, "high": p+1, "low": p-1, "close": p,
+                              "adj_close": p, "volume": 1000.})
+        for j, feature in enumerate(US_47_FEATURES):
+            frame[feature] = np.sin(t*.17+i+j)+t*.01
+        frames.append(frame)
+    features = pd.concat(frames, ignore_index=True)
+    config = RankingDataConfig(
+        tickers=("A", "B", "C"), lookback=3, horizon=2, top_k=1,
+        min_input_stocks=3, min_labelled_stocks=3, batch_size=8,
+        splits=(DateSplit("train", str(dates[0].date()), str(dates[19].date())),
+                DateSplit("validation", str(dates[20].date()), str(dates[-1].date()))),
+    )
+    data = prepare_ranking_data(features, features, dates, config)
+    monkeypatch.setattr("stock_ranking.training.experiment.load_ranking_data", lambda path: data)
+    # Keep a tiny model but use the repository's actual experiment configuration.
+    repository = Path(__file__).resolve().parents[2]
+    payload = json.loads((repository / "configs/experiments/us47_modal_pilot.json").read_text())
+    payload["model"] = dict(temporal_hidden_size=8, cross_hidden_size=8, attention_heads=2,
+                            feedforward_size=16, fusion_hidden_size=8, dropout=0.)
+    root = tmp_path / "project"
+    path = root / "configs/experiments/us47_modal_pilot.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps(payload))
+    (root / "pyproject.toml").write_text("[project]\nname = 'test-experiment'\n")
+    data_path = root / payload["data_config"]
+    data_path.parent.mkdir(parents=True, exist_ok=True)
+    data_path.write_text("{}")
+    commits = []
+    output = tmp_path / "run"
+    summary = run_experiment(path, output, max_epochs=1, persist=lambda: commits.append(True))
+    assert summary["epochs_completed"] == summary["best_epoch"] == 1
+    assert summary["checkpoint_reload_verified"]
+    assert summary["test_evaluated"] is False
+    assert len(commits) == 2
+    assert (output / "best.pt").is_file()
+    assert (output / "data/input_transforms.json").is_file()
+    history = [json.loads(line) for line in (output / "history.jsonl").read_text().splitlines()]
+    assert history[0]["improved"] is True
+    predictions = pd.read_csv(output / "validation_predictions.csv")
+    assert len(predictions) == len(data.datasets["validation"])*3
+    assert predictions.signal_date.nunique() == len(data.datasets["validation"])

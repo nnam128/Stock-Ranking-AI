@@ -1,6 +1,6 @@
 """End-to-end training with query-aware reporting and final-ranking early stopping."""
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from copy import deepcopy
 
 import torch
@@ -92,7 +92,10 @@ class Trainer:
             *(summaries[name] for name in _TASKS), total, max_norm,
         )
 
-    def fit(self, source: BaseBatchSource, validator: BaseValidator) -> FitResult:
+    def fit(
+        self, source: BaseBatchSource, validator: BaseValidator, *,
+        on_epoch_end: Callable[[EpochRecord], None] | None = None,
+    ) -> FitResult:
         """Select by final NDCG@K and restore the best model and optimizer in memory.
 
         Data and validation adapters must implement the proposal's fold protocol.
@@ -116,7 +119,8 @@ class Trainer:
             if validation.top_k != self.objective.config.top_k:
                 raise ValueError("validation top_k must match loss top_k")
             improved = validation.final_ndcg > best_score + self.config.min_delta
-            history.append(EpochRecord(epoch, training, validation, improved))
+            record = EpochRecord(epoch, training, validation, improved)
+            history.append(record)
             if improved:
                 best_score, best_epoch, bad_epochs = validation.final_ndcg, epoch, 0
                 best_model = deepcopy(self.model.state_dict())
@@ -125,7 +129,10 @@ class Trainer:
                 bad_epochs += 1
                 if bad_epochs >= self.config.patience:
                     stopped_early = epoch < self.config.max_epochs
-                    break
+            if on_epoch_end is not None:
+                on_epoch_end(record)
+            if bad_epochs >= self.config.patience:
+                break
         self.model.load_state_dict(best_model)
         self.optimizer.load_state_dict(best_optimizer)
         self.optimizer.zero_grad(set_to_none=True)

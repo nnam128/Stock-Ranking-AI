@@ -87,6 +87,16 @@ def test_real_epoch_updates_model_and_clips_global_gradient(trainer, batch):
     assert report.total_loss > 0
 
 
+def test_epoch_callback_includes_best_and_early_stopping_epochs(trainer, batch):
+    records = []
+    result = trainer.fit(ListSource([batch]), ScriptedValidator([.5, .6, .55, .54]),
+                         on_epoch_end=records.append)
+    assert tuple(records) == result.history
+    assert [r.improved for r in records] == [True, True, False, False]
+    assert result.best_epoch == 2
+    assert result.stopped_early
+
+
 def test_missing_batch_never_applies_adamw_decay_or_advances_optimizer_state(trainer, batch):
     trainer.train_epoch([batch])
     before = deepcopy(trainer.model.state_dict())
