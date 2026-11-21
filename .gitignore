@@ -25,3 +25,8 @@ wandb/
 
 # OS
 .DS_Store
+
+# Generated external inputs and cleaned panels
+data/external/
+data/interim/*
+!data/interim/.gitkeep

@@ -12,3 +12,5 @@ pytest>=8.0
 commentjson==0.9.0
 yfinance==1.8.0
 matplotlib
+ipykernel>=6.29
+requests>=2.31
