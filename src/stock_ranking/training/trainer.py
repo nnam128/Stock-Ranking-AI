@@ -39,9 +39,16 @@ class Trainer:
         self.objective = objective.to(self.device)
         self.config = config
         # Construct after moving the model, so optimizer references match its device.
-        self.optimizer = torch.optim.AdamW(
-            self.model.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay
-        )
+        parameters = self.model.parameters()
+        if config.encoder_learning_rate is not None:
+            encoders = list(self.model.temporal_encoder.parameters()) + list(self.model.cross_sectional_encoder.parameters())
+            encoder_ids = {id(parameter) for parameter in encoders}
+            parameters = [
+                {"params": encoders, "lr": config.encoder_learning_rate, "name": "encoders"},
+                {"params": [p for p in self.model.parameters() if id(p) not in encoder_ids],
+                 "lr": config.learning_rate, "name": "fusion_and_heads"},
+            ]
+        self.optimizer = torch.optim.AdamW(parameters, lr=config.learning_rate, weight_decay=config.weight_decay)
 
     def train_epoch(self, batches: Iterable[TrainingBatch]) -> EpochMetrics:
         """Train once over batches; missing all enabled labels means no optimizer step."""

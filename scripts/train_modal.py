@@ -16,6 +16,7 @@ RUNS = Path("/runs")
 EXPERIMENTS = {
     "pilot": "configs/experiments/us47_modal_pilot.json",
     "deep": "configs/experiments/us47_modal_deep.json",
+    "pretrain": "configs/experiments/us47_modal_pretrain.json",
 }
 volume = modal.Volume.from_name("stock-ranking-training-runs", create_if_missing=True)
 image = (

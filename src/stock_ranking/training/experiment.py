@@ -19,6 +19,7 @@ from stock_ranking.models import ModelInputs, MultitaskRankingModel
 
 from .checkpoint import load_checkpoint, save_checkpoint
 from .contracts import TrainingConfig
+from .pretraining import PretrainingConfig, pretrain_encoders
 from .trainer import Trainer
 from .validation import FinalRankingValidator
 
@@ -71,7 +72,36 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
                      ("torch", "numpy", "pandas", "pyarrow", "exchange-calendars")},
         "test_evaluated": False,
     }
+    pretraining_config = PretrainingConfig(**config["pretraining"]) if "pretraining" in config else None
+    if pretraining_config is not None:
+        resolved["pretraining"] = asdict(pretraining_config)
     (output / "experiment.json").write_text(json.dumps(resolved, indent=2)+"\n")
+    pretraining_summary = None
+    if pretraining_config is not None:
+        def save_pretraining_epoch(record):
+            with (output / "pretraining_history.jsonl").open("a") as stream:
+                stream.write(json.dumps(record)+"\n")
+            print(f"Pretrain {record['epoch']}: loss={record['training']['loss']:.6f} "
+                  f"internal_val={record['internal_validation']['loss']:.6f} "
+                  f"best={record['improved']}", flush=True)
+            if persist is not None:
+                persist()
+
+        pretraining_summary = pretrain_encoders(
+            model, data.datasets["train"], pretraining_config, seed=seed,
+            batch_size=data.config.batch_size, device=device, on_epoch_end=save_pretraining_epoch,
+        )
+        (output / "pretraining_summary.json").write_text(json.dumps(pretraining_summary, indent=2)+"\n")
+        save_checkpoint(model, output / "backbone_pretrained.pt", target_transforms=data.target_transforms,
+                        inference_config=data.inference_config,
+                        manifest=InferenceManifest(output.name+"-pretrained", dataset_version, "fold-0",
+                                                   data.config.horizon, data.feature_schema))
+        if persist is not None:
+            persist()
+        # Fine-tuning dropout/shuffle uses a fixed seed independent of SSL duration.
+        torch.manual_seed(seed)
+        if torch.cuda.is_available():
+            torch.cuda.manual_seed_all(seed)
     with torch.inference_mode():
         initial = validator.evaluate(model.eval())
     print(f"Initial validation NDCG@{initial.top_k}: {initial.final_ndcg:.6f}", flush=True)
@@ -122,6 +152,8 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "checkpoint_reload_verified": True, "test_evaluated": False,
         "total_seconds": time.monotonic()-started,
     }
+    if pretraining_summary is not None:
+        summary["pretraining"] = pretraining_summary
     (output / "summary.json").write_text(json.dumps(summary, indent=2)+"\n")
     if persist is not None:
         persist()

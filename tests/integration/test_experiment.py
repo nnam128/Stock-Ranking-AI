@@ -5,12 +5,14 @@ import json
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from stock_ranking.data import DateSplit, RankingDataConfig, US_47_FEATURES, prepare_ranking_data
 from stock_ranking.training.experiment import run_experiment
 
 
-def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_path, monkeypatch):
+@pytest.mark.parametrize("pretraining", [False, True])
+def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_path, monkeypatch, pretraining):
     dates = pd.bdate_range("2022-01-03", periods=35)
     frames = []
     for i, ticker in enumerate(("A", "B", "C")):
@@ -36,6 +38,9 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
     payload = json.loads((repository / "configs/experiments/us47_modal_pilot.json").read_text())
     payload["model"] = dict(temporal_hidden_size=8, cross_hidden_size=8, attention_heads=2,
                             feedforward_size=16, fusion_hidden_size=8, dropout=0.)
+    if pretraining:
+        payload["pretraining"] = {"max_epochs": 2, "patience": 2}
+        payload["training"]["encoder_learning_rate"] = 3e-5
     root = tmp_path / "project"
     path = root / "configs/experiments/us47_modal_pilot.json"
     path.parent.mkdir(parents=True)
@@ -50,7 +55,11 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
     assert summary["epochs_completed"] == summary["best_epoch"] == 1
     assert summary["checkpoint_reload_verified"]
     assert summary["test_evaluated"] is False
-    assert len(commits) == 2
+    assert len(commits) == (5 if pretraining else 2)
+    if pretraining:
+        assert summary["pretraining"]["both_encoders_changed"]
+        assert (output / "backbone_pretrained.pt").is_file()
+        assert summary["pretraining"]["internal_validation_last_date"] < str(dates[20].date())
     assert (output / "best.pt").is_file()
     assert (output / "data/input_transforms.json").is_file()
     history = [json.loads(line) for line in (output / "history.jsonl").read_text().splitlines()]

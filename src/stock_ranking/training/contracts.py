@@ -31,6 +31,7 @@ class TrainingConfig:
     learning_rate: float = 3e-4
     weight_decay: float = 1e-4
     max_grad_norm: float = 1.0
+    encoder_learning_rate: float | None = None
 
     def __post_init__(self) -> None:
         _positive_integer("max_epochs", self.max_epochs)
@@ -39,6 +40,8 @@ class TrainingConfig:
             _finite_number(name, getattr(self, name))
         for name in ("learning_rate", "max_grad_norm"):
             _finite_number(name, getattr(self, name), positive=True)
+        if self.encoder_learning_rate is not None:
+            _finite_number("encoder_learning_rate", self.encoder_learning_rate, positive=True)
 
 
 @dataclass(frozen=True)
