@@ -1,4 +1,4 @@
-% Outline only. Replace each prompt when evidence and content are ready.
+% Data sources remain a placeholder; processing and EDA use verified project evidence.
 \section{Data Design and Preprocessing}
 \label{sec:data-and-preprocessing}
 
@@ -8,24 +8,222 @@
 
 \subsection{Schema and Point-in-time Availability}
 \label{subsec:04-data-and-preprocessing-2}
-\placeholder{Document keys, units, timestamps, trading calendar, and corporate-action conventions.}
+Each record describes one stock in one trading session. The unique key is
+\texttt{(date\_id, ticker\_id)} within a market and also includes
+\texttt{market} when the panels are combined. A ranking query contains stocks
+from one market on one date. Alongside Open, High, Low, Close, Adjusted Close
+and Volume, each record carries quality flags and calculated features. The
+signal is formed after the close on date $t$. Its features may use information
+known by that point, while future outcomes remain separate.
+
+Stock histories follow the relevant trading calendar. Missing sessions remain
+gaps, preserving the intended spacing of returns and rolling windows. The
+final feature manifest must resolve and record this price convention. For
+external fundamentals or membership data, the availability date must mark
+the first session on which the information was known.
 
 \subsection{Data-quality Checks and Missing Values}
 \label{subsec:04-data-and-preprocessing-3}
-\placeholder{Describe checks for duplicates, gaps, invalid prices, warm-up, and suspended trading.}
+The feature pipeline rejects duplicate market--stock--date keys. Price checks
+require finite, positive OHLC and Adjusted Close; High must be at least Open
+and Close, while Low cannot exceed either. The EDA also requires positive
+Volume. Rows flagged as conflicts or missing sessions are excluded from its
+signal-date sample. These checks can overlap, so their failure counts need
+not sum to the number of invalid rows.
+
+Calendar alignment leaves absent sessions missing. A rolling feature becomes
+available only after its full history is present, a gap may restart this
+warm-up. The pipeline does not forward-fill prices, shares, benchmarks or
+missing features. At the model-input boundary, a stock with incomplete
+history or snapshot features is masked, and a query with too few valid stocks
+is omitted from training inputs and reported in coverage diagnostics. A zero
+return on its own is not evidence of a trading halt.
+
+Across the complete files, the EDA finds 3,315 zero-volume rows in raw VN
+prices. Their quarterly share peaks at 22.4\% in 2021 Q3. The processed
+panels contain 1,210 conflict flags for US and 534 for VN; VN also has 22
+flagged missing sessions. These are full-file diagnostics, whereas the
+horizon comparison uses the narrower 2020--2022 study window.
 
 \subsection{Target Construction and Label Availability}
 \label{subsec:04-data-and-preprocessing-4}
-\placeholder{Document target generation and label end dates separately from model inputs.}
+For a signal formed after the close on session $t$, the proposed holding
+period begins at adjusted Open on $t+1$ and ends at adjusted Open on
+$t+T+1$. Write $\widetilde O_{i,s}=O_{i,s}C^{\mathrm{adj}}_{i,s}/C_{i,s}$
+for the adjusted Open of stock $i$, and
+$d_{i,s}=\log(\widetilde O_{i,s}/\widetilde O_{i,s-1})$ for its daily log
+return. The EDA measures return and volatility over the holding period as
+\begin{equation}
+  r_{t,i,T}=\sum_{s=t+2}^{t+T+1}d_{i,s},\qquad
+  v_{t,i,T}=\sqrt{T}\,\operatorname{sd}_{\mathrm{sample}}
+  (d_{i,t+2},\ldots,d_{i,t+T+1}).
+  \label{eq:eda-future-outcomes}
+\end{equation}
+The standard deviation has $T-1$ degrees of freedom. Every adjusted Open in
+the path must be finite and available. Since the label needs the price on
+$t+T+1$, a signal near the data cutoff may have complete inputs but no label.
+
+For exploratory comparison, the risk-adjusted outcome is
+\begin{equation}
+  q_{t,i,T}=\frac{r_{t,i,T}-r^f_T}
+  {\max\{v_{t,i,T},f_T\}},\qquad
+  r^f_T=0,\qquad f_T=\max\{10^{-8},P_5(v_{\cdot,\cdot,T})\}.
+  \label{eq:eda-risk-score}
+\end{equation}
+Here $P_5$ is the fifth percentile of valid volatility in the candidate
+cohort at that horizon. The floor limits extreme scores when realised
+volatility is close to zero; the EDA also checks the second and tenth
+percentiles. For supervised ranking, The target definition assigns dense ranks to
+realised $q$ within each market--date query and subtracts one. Tied scores
+receive equal relevance, with linear gain used in ranking evaluation. The
+notebook analyses continuous $q$; it does not materialise a final training
+label table. A training run must keep input and target masks separate and
+fit its volatility floor on the training portion of each fold, applying that
+same value to labels and inference.
 
 \subsection{Chronological Splits and Purging}
 \label{subsec:04-data-and-preprocessing-5}
-\placeholder{Specify train, validation, and test boundaries and removal of labels overlapping later splits.}
+The notebook studies 2020--2022 to choose a horizon for subsequent validation.
+Because that choice uses observations from the study period, they belong to
+model development. The evaluation protocol reserves a later holdout test period before
+development begins. Within the development period, training windows expand
+over time and are followed by chronological validation; all stocks from one
+date share a partition. The final boundaries depend on data coverage and
+will be recorded in \texttt{splits.json}. They have not yet been fixed here.
+
+Purging uses the label end date. If a later partition begins at session $b$,
+an earlier example is removed whenever its label path, ending at $t+T+1$,
+reaches $b$. The same rule applies before refitting for the holdout test.
+Historical prices from an earlier partition may still supply causal feature
+windows at a later signal date. Scalers and other fitted settings, however,
+must use training observations alone. These split and purge rules belong to
+the future batch source; the EDA does not run a walk-forward evaluation.
 
 \subsection{Preprocessing and Dataset Versioning}
 \label{subsec:04-data-and-preprocessing-6}
-\placeholder{Define training-only fitting of transforms and the data manifest saved with each fold.}
+The feature pipeline preserves missing values. Its \texttt{FeatureScaler}
+fits four standardised snapshot features on training dates and can maintain
+separate statistics by market. The resulting parameters are held fixed for
+validation and test. Any imputer, outlier threshold, target transform or
+risk-score floor introduced later must follow the same train-only rule.
+Rolling features for validation and test still need earlier price history;
+each split cannot be transformed in isolation.
+
+A query keeps the same ticker order across temporal history, the current
+snapshot, masks and metadata. The feature inventory lists 48
+feature IDs: ten temporal and 38 snapshot or context candidates. The initial shortlist contains ten temporal, ten snapshot and two context features. The broader
+catalog is therefore a pool for selection, not a declaration that all 48
+columns enter the first model. Some candidates also require external data.
+
+The encoder lookback and the coverage of its feature shortlist must be
+recorded before training. Rolling features may
+need more warm-up than the encoder lookback. The standard-deviation convention for historical volatility must also be
+fixed in the final configuration.
+
+The reproducibility record should include the data version, market and
+universe, feature definitions and order, lookback, horizon, split boundaries,
+quality rules, scaler statistics and fold identifier. The existing checkpoint
+manifest stores data version, fold, horizon and feature schema; the feature
+scaler is saved separately and must accompany the checkpoint.
 
 \subsection{Exploratory Data Analysis}
 \label{subsec:04-data-and-preprocessing-7}
-\placeholder{Reserve data coverage, quality summaries, and descriptive plots until actual data are available.}
+The analysis in \texttt{notebooks/EDA\_new.ipynb} uses data from 2020--2022
+to identify a holding horizon worth testing in chronological validation. It
+compares candidate horizons $T\in\{5,10,20\}$ with references
+$T\in\{25,50,60\}$. These lists can be changed without altering the
+definitions of features observed at the signal date. Changing $T$ changes
+the future outcome and the dates on which that outcome can be measured.
+
+\paragraph{Market and common-sample selection.}
+The two market calendars share 727 sessions during the study period. A row
+counts as complete when its price is usable and all 14 focal features are
+finite. The denominator includes every configured stock on every shared
+session, including missing rows. As Table~\ref{tab:eda-market-coverage}
+shows, US retains 86.87\% complete rows and VN 49.47\%. The notebook's
+horizontal bars show how much coverage is lost after requiring the features
+as well as usable prices. Across all 1,608 shared dates in the files, the
+complete-row rates are 64.66\% and 54.81\%, respectively. The study uses US
+for the horizon comparison because its chosen period has better coverage.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Availability on 727 shared sessions in 2020--2022.}
+  \label{tab:eda-market-coverage}
+  \small\setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lrrrrr}
+    \toprule
+    Market & Stock--dates & Usable rows & Complete rows & Usable (\%) & Complete (\%) \\
+    \midrule
+    US & 14,540 & 14,446 & 12,631 & 99.35 & 86.87 \\
+    VN & 21,810 & 18,928 & 10,789 & 86.79 & 49.47 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Each US signal date must have at least ten stocks with usable prices and
+complete focal features. Its longest horizon must also finish by the study
+cutoff. Intersecting the valid stock--dates for all six horizons leaves 654
+dates and 11,825 stock--date observations. The observed usable prices agree
+between raw and processed data; 98 flagged slots with valid raw prices are
+recovered for future price paths, while signal-date eligibility remains
+unchanged. Without this recovery, the processed-price-only comparison has
+535 matched dates. A common sample ensures that differences between horizons
+do not arise from comparing different stocks or dates.
+
+\paragraph{Feature and context evidence.}
+The focal features describe past return and trend, volatility and drawdown,
+liquidity, and the context shared by stocks on a given date. For stock-level
+features, the notebook calculates a Spearman correlation with future $q$
+within each date and averages the daily values. The heatmap places features
+in rows and horizons in columns, allowing their direction and strength to be
+compared at a glance. The largest absolute mean correlation is 0.131. Log trading value provides
+liquidity context; near-zero return frequency is used to check coverage.
+
+Return dispersion and positive breadth have one value per date. To study
+their role, the notebook divides dates into low and high groups for each
+feature. It then measures the mean daily share of stock pairs whose realised
+$q$ values differ by at least 0.10. The range plot connects the weakest and
+strongest of the four contexts for each horizon. At its weakest context,
+$T=5$ still separates 91.19\% of pairs, the highest lower endpoint among the
+six horizons. This measures separation in realised outcomes; no model
+predictions are involved.
+
+\paragraph{Horizon decision.}
+The selection rule first requires at least 90\% of the best outcome coverage
+and qualified-date count, a positive spread of $q$, at least two years with
+20 dates each, and 20 dates in each context band. It defines robustness
+as the smaller of the weakest year's and weakest context's average pair
+separation. Horizons within five percentage points of the best value remain
+under consideration. Feature evidence receives weight only when the annual
+rank correlations keep the same sign; return/trend, risk and relative-volume
+groups have equal weight. Among horizons within 0.01 of the highest stable
+feature score, the rule selects the shortest. Table~\ref{tab:eda-horizon-evidence}
+shows the main quantities. All six horizons have complete outcome coverage
+on the matched cohort of 654 qualified dates.
+
+\begin{table}[htbp]
+  \centering
+  \caption{Horizon evidence on 654 matched US dates and 11,825 stock--dates.}
+  \label{tab:eda-horizon-evidence}
+  \begin{tabular}{rrrr}
+    \toprule
+    $T$ & Median score IQR & Robust pairs (\%) & Stable-feature score \\
+    \midrule
+     5 & 0.8630 & 90.6168 & 0.0104 \\
+    10 & 0.8060 & 90.2108 & 0.0083 \\
+    20 & 0.8314 & 90.2513 & 0.0064 \\
+    25 & 0.8428 & 90.3200 & 0.0042 \\
+    50 & 0.8901 & 90.5151 & 0.0000 \\
+    60 & 0.9302 & 89.8878 & 0.0000 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The rule selects $T=5$ from the candidates and from all six horizons; among
+references alone it selects $T=25$. The all-horizon choice remains $T=5$ when
+the volatility floor uses the second or tenth percentile and when only
+processed prices are used. Pair-separation shares differ by less than one
+percentage point across horizons, while feature associations are weak. We
+therefore carry $T=5$ forward to chronological validation. Its performance
+outside the exploratory sample remains to be measured.
