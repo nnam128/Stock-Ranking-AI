@@ -1,19 +1,396 @@
-% Outline only. Replace each prompt when evidence and content are ready.
 \section{Feature Manifest and Data Dictionary}
 \label{sec:feature-manifest}
 
+This appendix records all 48 IDs in the six functional groups of
+Section~\ref{sec:feature-engineering} for the selected US stock universe.
+All query statistics, scaler fits and external benchmarks below refer to
+this US dataset. Formulas describe the current
+implementation in \path{src/stock_ranking/features/}, including its
+configurable defaults. The original grouping specification leaves some
+choices open; documenting their defaults does not claim that an optimal
+experimental configuration has already been selected. In every catalogue
+table, a T ID belongs to the temporal branch, and a C, G or U ID belongs
+to the snapshot branch. Table order follows the functional classification;
+the canonical tensor order is specified separately below.
+
 \subsection{Raw Fields and Units}
 \label{subsec:a-feature-manifest-1}
-\placeholder{Reserve the verified raw-data dictionary and availability timestamps.}
 
-\subsection{Temporal Feature Catalog}
-\label{subsec:a-feature-manifest-2}
-\placeholder{Reserve feature identifiers T01--T10, formulas, sources, windows, and preprocessing.}
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.22\textwidth}>{\raggedright\arraybackslash}p{0.70\textwidth}}
+\caption{Input fields, units and availability requirements.}
+\label{tab:manifest-raw}\\
+\toprule
+Field / symbol & Definition and requirement \\
+\midrule
+\endfirsthead
+\toprule
+Field / symbol & Definition and requirement \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\texttt{market}, \texttt{ticker\_id}, \texttt{date\_id}
+& The market field is fixed to \texttt{US}; stock and US session date
+identify each record uniquely. All within-query comparisons use eligible
+US stocks on that date. \\
+$O,H,L,P$ & Raw OHLC prices in USD per share.
+Prices must be positive with internally consistent High/Low bounds. \\
+$A$ & Positive Adjusted Close used for log returns. The vendor's corporate-action
+and historical-adjustment policy must be recorded. \\
+$V$ & Volume in a consistent share unit. Nonnegative observations can be query
+eligible; U24 additionally requires positive volume throughout its window. \\
+$DV=P V$ & Estimated traded value in USD when volume is expressed
+in shares. Log traded value depends on consistent source units. \\
+$S$ & Positive historical shares outstanding compatible with raw $P$.
+The current merge uses exact recorded-date matches without filling;
+effective/publication availability still requires verification. \\
+Market / sector benchmark & Adjusted US market and sector benchmark prices
+aligned to US sessions; missing observations are not filled. \\
+\texttt{sector\_id} & Stock's historical sector, joined from membership
+records effective and known by the signal cutoff. \\
+$\mathrm{EPS}_{\mathrm{TTM}}$ & Supplied trailing-twelve-month earnings per
+share, in USD per share compatible with $P$; negative values are retained. \\
+$\mathrm{NI}_{\mathrm{TTM}}$ & Supplied trailing-twelve-month net income.
+The caller is responsible for consistent reporting periods and currency units. \\
+$E_c,E_p$ & Supplied current and previous equity in the same units as net
+income; both must be positive for U60. Their average is the ROE denominator. \\
+\texttt{available\_date} & First session at whose signal cutoff the sector or
+financial record may be used; not simply its reporting period-end date.
+Only records with availability date no later than $t$ are joined. \\
+Quality flags & Observed-row, duplicate-conflict, missing-session and price/
+volume-validity flags from cleaning; an optional known-at-$t$ eligibility
+mask can further restrict the query universe. \\
+\end{longtable}
 
-\subsection{Snapshot and Context Feature Catalog}
-\label{subsec:a-feature-manifest-3}
-\placeholder{Reserve feature identifiers C01--C10 and G01--G02 with branch ordering.}
+\subsection{Shared Operators and Numerical Conventions}
+\label{subsec:manifest-operators}
 
-\subsection{Optional Candidate Bank and Selection Record}
-\label{subsec:a-feature-manifest-4}
-\placeholder{Reserve candidate groups, inclusion decisions, warm-up rules, and feature versions.}
+The formulas below suppress stock, market and time subscripts where clear.
+$r^{(k)}=\log(A_t/A_{t-k})$ and $r=r^{(1)}$.
+$\operatorname{MA}_w(x)$ and $\operatorname{sd}_w(x)$ denote complete-window
+mean and standard deviation over $w$ sessions, ending at $t$.
+Standard deviations use \texttt{ddof=0} by default.
+$\operatorname{Rel}(x)$ subtracts the median finite value in the eligible
+US date query. $Z(x)$ is the US train-fitted transformation
+in Equation~\eqref{eq:feature-train-scaling}. The numerical tolerance is
+$\varepsilon=10^{-8}$; nonfinite values and ratios with effectively zero
+denominators are missing. Exceptions with explicit boundary rules, such as
+RSI on a flat window, are stated below.
+
+Let $\mathcal{Q}(x)$ be the subset of the eligible US query $\mathcal{Q}_t$ with a finite
+observation of quantity $x$. Every median, mean, standard deviation and
+quantile in a query uses the corresponding finite subset. A missing
+observation is never inserted as zero. In the default formulas, $P,H,L,O$
+are raw prices. If the adjusted technical basis is selected, cross-session
+technical price calculations use compatible adjusted OHLC; raw traded value,
+market capitalisation and intraday ratios retain their stated definitions.
+
+\subsection{OHLCV---Price, Momentum \& Trend: 18 IDs}
+\label{subsec:manifest-price}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.08\textwidth}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.57\textwidth}}
+\caption{Price, momentum and trend feature dictionary.}
+\label{tab:manifest-price}\\
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endfirsthead
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+T01 & One-session return & $r^{(1)}=\log(A_t/A_{t-1})$. \\
+T02 & Five-session return & $r^{(5)}=\log(A_t/A_{t-5})$. \\
+T03 & Twenty-session return & $r^{(20)}=\log(A_t/A_{t-20})$. \\
+T07 & Distance from MA20 & $P_t/\operatorname{MA}_{20}(P)-1$. \\
+T08 & Intraday range & $(H_t-L_t)/P_t$. \\
+T09 & Candle body & $(P_t-O_t)/O_t$. \\
+C01 & Scaled one-session return & $Z(\mathrm{T01})$. \\
+C02 & Scaled five-session return & $Z(\mathrm{T02})$. \\
+C03 & Scaled twenty-session return & $Z(\mathrm{T03})$. \\
+C04 & Relative five-session return & $\operatorname{Rel}(\mathrm{T02})$; identical to U02. \\
+C09 & Relative MA20 distance & $\operatorname{Rel}(\mathrm{T07})$. \\
+U02 & Relative five-session momentum & $\operatorname{Rel}(r^{(5)})$; identical to C04. \\
+U03 & Relative twenty-session momentum & $\operatorname{Rel}(r^{(20)})$. \\
+U26 & Relative moving-average ratio & $\operatorname{Rel}(\operatorname{MA}_{5}(P)/\operatorname{MA}_{20}(P)-1)$. \\
+U27 & Relative price slope & $\operatorname{Rel}(b/(\operatorname{sd}_{20}(r)+\varepsilon))$;
+$b$ is the OLS slope of twenty log prices against session index, with intercept. \\
+U28 & Relative RSI & $\operatorname{Rel}(\operatorname{RSI}_{14}(P))$;
+fourteen-session simple-average smoothing by default. \\
+U30 & Relative Bollinger position & $\operatorname{Rel}((P_t-B^-_t)/(B^+_t-B^-_t))$;
+$B^{\pm}=\operatorname{MA}_{20}(P)\pm2\operatorname{sd}_{20}(P)$. \\
+U31 & Relative rolling-range position & $\operatorname{Rel}((P_t-\min_{20}L)/(\max_{20}H-\min_{20}L))$. \\
+\end{longtable}
+
+For U27, let $x_k=k$ and $y_k=\log P_{t-19+k}$ for $k=0,\ldots,19$.
+The slope is
+\begin{equation}
+b=\frac{\sum_{k=0}^{19}(x_k-\bar{x})(y_k-\bar{y})}
+{\sum_{k=0}^{19}(x_k-\bar{x})^2}.
+\end{equation}
+The independent variable is trading-session index, not calendar time.
+For U28, define $g_t=\max(P_t-P_{t-1},0)$ and
+$d_t=\max(P_{t-1}-P_t,0)$. With fourteen-session smoothed values
+$\bar{g}$ and $\bar{d}$, RSI is $100-100/(1+\bar{g}/\bar{d})$.
+When $\bar{d}=0<\bar{g}$ the value is 100, when
+$\bar{g}=0<\bar{d}$ it is 0, and when both are zero it is 50.
+The smoothing rule can instead be Wilder's recursion, seeded by a complete
+fourteen-session simple mean and restarted after a missing value. U30/U31
+are missing when the corresponding band or range width is effectively zero.
+
+\subsection{Volatility \& Downside Risk: 8 IDs}
+\label{subsec:manifest-risk}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.08\textwidth}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.57\textwidth}}
+\caption{Volatility and downside-risk feature dictionary.}
+\label{tab:manifest-risk}\\
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endfirsthead
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+T04 & Twenty-session volatility & $\operatorname{sd}_{20}(r)$. \\
+T10 & Twenty-session maximum drawdown &
+$\displaystyle\max_{t-19\leq u\leq v\leq t}(1-P_v/P_u)$; nonnegative. \\
+C05 & Scaled volatility & $Z(\mathrm{T04})$. \\
+C06 & Relative volatility & $\operatorname{Rel}(\mathrm{T04})$. \\
+U11 & Relative downside volatility &
+$\operatorname{Rel}(\sqrt{\operatorname{MA}_{20}(\min(r,0)^2)})$. \\
+U12 & Relative drawdown & $\operatorname{Rel}(\mathrm{T10})$. \\
+U13 & Relative normalised ATR & $\operatorname{Rel}(\operatorname{ATR}_{14}/P_t)$. \\
+U15 & Relative volatility regime &
+$\operatorname{Rel}(\operatorname{sd}_{5}(r)/\operatorname{sd}_{20}(r)-1)$. \\
+\end{longtable}
+
+The true range used in U13 is
+\begin{equation}
+\operatorname{TR}_t=\max\{H_t-L_t,\ |H_t-P_{t-1}|,\ |L_t-P_{t-1}|\}.
+\end{equation}
+ATR is its fourteen-session simple mean by default; configurable Wilder
+smoothing uses the same seed and restart convention as RSI. High, Low
+and previous Close must use a consistent technical price basis.
+T04, U11 and U15 require twenty complete daily returns, hence at least
+twenty-one consecutive adjusted prices. No annualisation is applied to
+these historical feature volatilities.
+
+\subsection{OHLCV---Volume \& Liquidity: 8 IDs}
+\label{subsec:manifest-liquidity}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.08\textwidth}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.57\textwidth}}
+\caption{Volume and liquidity feature dictionary.}
+\label{tab:manifest-liquidity}\\
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endfirsthead
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+T05 & Log estimated traded value & $\log(1+DV_t)$, where $DV_t=P_tV_t$. \\
+T06 & Relative-to-history volume & $V_t/\operatorname{MA}_{20}(V)$. \\
+C07 & Peer-relative log traded value & $\operatorname{Rel}(\mathrm{T05})$. \\
+C08 & Peer-relative volume ratio & $\operatorname{Rel}(\mathrm{T06})$. \\
+U18 & Query traded-value share &
+$DV_{i,t}/\sum_{j\in\mathcal{Q}(DV)}DV_{j,t}$. \\
+U20 & Relative volume trend &
+$\operatorname{Rel}(\operatorname{MA}_{5}(V)/\operatorname{MA}_{20}(V)-1)$. \\
+U21 & Relative traded-value trend &
+$\operatorname{Rel}(\operatorname{MA}_{5}(DV)/\operatorname{MA}_{20}(DV)-1)$. \\
+U24 & Relative zero-return frequency &
+$\operatorname{Rel}(\operatorname{MA}_{20}(\mathbf{1}\{|r|\leq\delta\}))$,
+with $\delta=10^{-12}$. \\
+\end{longtable}
+
+For U24, the zero-return indicator is missing unless its return is finite
+and its volume is positive. The twenty-session mean therefore requires
+twenty such valid indicators. A trading halt or missing record is not
+counted as an unchanged price. U18 is missing if total valid traded value
+is effectively zero. Its denominator is query-specific and includes only
+eligible finite traded values.
+
+\subsection{Market \& Sector Relative: 4 IDs}
+\label{subsec:manifest-benchmark}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.08\textwidth}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.57\textwidth}}
+\caption{Market- and sector-relative feature dictionary.}
+\label{tab:manifest-benchmark}\\
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endfirsthead
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+C10 & Five-session market-relative return & $r^{(5)}_{i,t}-r^{(5)}_{m,t}$. \\
+U06 & Market excess return & $r^{(h_m)}_{i,t}-r^{(h_m)}_{m,t}$; default $h_m=5$. \\
+U07 & Sector excess return & $r^{(h_s)}_{i,t}-r^{(h_s)}_{s(i,t),t}$; default $h_s=5$. \\
+U38 & Residual momentum &
+$\displaystyle\sum_{u=t-h+1}^{t}(r_{i,u}-\widehat{\alpha}_{i,t-h}
+-\widehat{\beta}_{i,t-h}r_{m,u})$; default $h=20$. \\
+\end{longtable}
+
+Benchmark returns are log returns of aligned benchmark Adjusted Close.
+For U38, OLS with intercept uses sixty complete paired daily returns over
+$u=t-h-59,\ldots,t-h$. The estimated coefficients are fixed for all
+$h$ residual terms. Required estimation and residual windows must be
+complete; benchmark variance at or below the numerical tolerance is
+invalid. C10 and U06 are duplicates under the default five-session horizon
+and shared benchmark. Neither the market benchmark nor the sector benchmark
+is estimated from the current stock universe as a fallback.
+
+\subsection{Group / Market Context: 7 IDs}
+\label{subsec:manifest-context}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.08\textwidth}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.57\textwidth}}
+\caption{Context feature dictionary; values are shared by all stocks in a query.}
+\label{tab:manifest-context}\\
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endfirsthead
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+G01 & Return dispersion & $\operatorname{sd}_{j\in\mathcal{Q}(r)}(r_{j,t})$;
+default divisor $|\mathcal{Q}(r)|$. \\
+G02 & Positive-return breadth &
+$\sum_{j\in\mathcal{Q}(r)}\mathbf{1}\{r_{j,t}>0\}/|\mathcal{Q}(r)|$. \\
+U41 & Group mean return & $\operatorname{mean}_{j\in\mathcal{Q}(r)}r_{j,t}$. \\
+U42 & Group median momentum &
+$\operatorname{median}_{j\in\mathcal{Q}(r^{(h_q)})}r^{(h_q)}_{j,t}$;
+default $h_q=5$, configurable to 20. \\
+U44 & Return interquartile range &
+$q_{0.75}(r)-q_{0.25}(r)$ within $\mathcal{Q}(r)$. \\
+U46 & Moving-average trend breadth &
+Mean of $\mathbf{1}\{P_{j,t}>\operatorname{MA}_{20}(P_j)_t\}$
+over eligible stocks with both quantities finite. \\
+U47 & Group median volatility &
+$\operatorname{median}_{j\in\mathcal{Q}(\mathrm{T04})}\mathrm{T04}_{j,t}$. \\
+\end{longtable}
+
+Quantiles use the implementation's default linear interpolation. Context
+statistics ignore missing values of their own inputs and are broadcast to
+the snapshot of each eligible stock. An empty valid set produces missing
+context rather than a fabricated zero. Their universe is the configured
+US date query, which represents the selected universe rather than the entire
+US equity market.
+
+\subsection{Fundamental \& Size: 3 IDs}
+\label{subsec:manifest-fundamentals}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.08\textwidth}>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.57\textwidth}}
+\caption{Company-size and fundamental feature dictionary.}
+\label{tab:manifest-fundamentals}\\
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endfirsthead
+\toprule
+ID & Feature & Formula at session $t$ \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+U57 & Relative market capitalisation &
+$\operatorname{Rel}(\log(P_t S_t))$; positive historical shares and compatible
+raw-price/share units are required. \\
+U59 & Relative earnings yield &
+$\operatorname{Rel}(\mathrm{EPS}_{\mathrm{TTM}}/P_t)$; retain negative EPS. \\
+U60 & Relative return on equity &
+$\operatorname{Rel}(\mathrm{NI}_{\mathrm{TTM}}/[(E_c+E_p)/2])$;
+require $E_c>0$, $E_p>0$ and average equity $>\varepsilon$. \\
+\end{longtable}
+
+Sector membership and financial records use a backward availability join
+by market and ticker. Duplicate availability keys are rejected. Before
+the first usable release, dependent features remain missing. The current
+implementation subtracts the eligible US query's median at date $t$, including for U59/U60;
+sector-relative fundamentals have not been implemented. Availability
+dates, accounting periods and historical shares require source validation
+before interpreting these features as point-in-time inputs.
+
+\subsection{Canonical Input Order and External Dependencies}
+\label{subsec:manifest-order}
+
+The temporal order is T01, T02, T03, T04, T05, T06, T07, T08, T09, T10.
+The snapshot order is \featurerange{C01}{C10}, \featurerange{G01}{G02}, followed by
+U02, U03, U06, U07, U11, U12, U13, U15, U18, U20, U21, U24, U26,
+U27, U28, U30, U31, U38, U41, U42, U44, U46, U47, U57, U59, U60.
+An explicitly selected subset preserves this catalogue order within each
+branch. The saved schema, rather than the order of tables in this report,
+is authoritative for model inputs.
+
+\begin{table}[htbp]
+\centering
+\caption{Additional sources required beyond the cleaned OHLCV panel.}
+\label{tab:manifest-external}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.20\textwidth}Y}
+\toprule
+Source & Dependent IDs & Required alignment \\
+\midrule
+US market benchmark & C10, U06, U38 & US session; positive adjusted prices. \\
+US sector benchmark and membership & U07 & Sector/session prices and stock membership known by $t$. \\
+Historical shares & U57 & Exact recorded date in the present merge; historical availability and split units need validation. \\
+US company financial releases & U59, U60 & Ticker and first usable release date; coherent TTM inputs and equity pairing. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Default Configuration and Selection Record}
+\label{subsec:manifest-configuration}
+
+\begin{longtable}{>{\raggedright\arraybackslash}p{0.30\textwidth}>{\raggedright\arraybackslash}p{0.62\textwidth}}
+\caption{Recorded implementation defaults, separate from final experiment selection.}
+\label{tab:manifest-defaults}\\
+\toprule
+Setting & Current default / policy \\
+\midrule
+\endfirsthead
+\toprule
+Setting & Current default / policy \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+Signal cutoff & After close at $t$; exclude future targets and unavailable releases. \\
+Lookback and query threshold & Sixty temporal rows; at least twenty input-valid stocks per query. \\
+Price basis & Raw technical OHLC; adjusted basis is configurable. Returns use Adjusted Close; DV and market cap use raw Close. \\
+Standard deviation & Population convention (\texttt{ddof=0}) for rolling/query volatility and scaler statistics. \\
+Scaler & C01/C02/C03/C05 only, fitted on finite US train observations; denominator $\sigma+10^{-8}$. \\
+RSI / ATR & Fourteen-session simple averages; configurable Wilder smoothing with full-window seed and restart after gaps. \\
+Bollinger bands & Twenty-session mean plus/minus two population price standard deviations. \\
+U06 / U07 / U42 horizons & Five sessions; U42 can instead use twenty. This is a documented default, not a measured optimum. \\
+U15 & Five-session return standard deviation divided by twenty-session standard deviation, minus one; then query-relative. \\
+U24 & Twenty valid returns with positive volume; zero-return tolerance $10^{-12}$. \\
+U27 & Twenty log prices regressed on session index; slope divided by T04 plus $10^{-8}$ before peer comparison. \\
+U38 & Sixty paired estimation returns ending at $t-20$; fixed-coefficient residual sum over $t-19,\ldots,t$. \\
+Financial boundaries & Retain negative earnings; ROE requires positive current and previous equity and a valid average denominator. \\
+Missing inputs & No imputation of unavailable features, prices, shares or benchmarks; incomplete selected input excludes the whole ticker. \\
+Duplicate IDs & Retain C04/U02 in the catalogue; C10/U06 also coincide under matched default settings. Input removal is explicit. \\
+\end{longtable}
+
+The feature export stores all 48 catalogue columns, their coverage, query
+coverage, configuration and ordered schema. The scaler stores its training
+interval and fitted statistics separately. A run-specific selection record
+must state which IDs were included or excluded and why, whether external
+sources were supplied, and which default settings were changed. The current
+documentation does not designate a validated best subset or report measured
+ablation improvements. Full-schema availability and the actual query count
+must be checked before training; unavailable external inputs can leave no
+usable queries even though every formula is implemented.
