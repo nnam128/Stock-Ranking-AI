@@ -4,7 +4,12 @@
 
 \subsection{Evaluation Protocol and Reproducibility}
 \label{subsec:09-experimental-design-and-evaluation-1}
-\placeholder{Define common dates, eligible tickers, horizons, folds, seeds, and preprocessing across comparisons.}
+All model, baseline and ablation comparisons are restricted to the US dataset.
+Comparisons use common chronological splits, signal dates, eligible US tickers,
+prediction horizons and preprocessing rules. Training-fitted transformations
+remain fixed for validation and test. Each run records its fold boundaries,
+feature schema, random seed and eligible-query counts so that differences in
+coverage are visible alongside predictive metrics.
 
 \subsection{Baseline Methods}
 \label{subsec:09-experimental-design-and-evaluation-2}

@@ -2,7 +2,9 @@
 \label{sec:feature-manifest}
 
 This appendix records all 48 IDs in the six functional groups of
-Section~\ref{sec:feature-engineering}. Formulas describe the current
+Section~\ref{sec:feature-engineering} for the selected US stock universe.
+All query statistics, scaler fits and external benchmarks below refer to
+this US dataset. Formulas describe the current
 implementation in \path{src/stock_ranking/features/}, including its
 configurable defaults. The original grouping specification leaves some
 choices open; documenting their defaults does not claim that an optimal
@@ -28,25 +30,26 @@ Field / symbol & Definition and requirement \\
 \bottomrule
 \endfoot
 \texttt{market}, \texttt{ticker\_id}, \texttt{date\_id}
-& Market, stock and local session date; the combined key must be unique.
-All within-query comparisons use one market/date. \\
-$O,H,L,P$ & Raw OHLC prices in the market's quoted currency per share.
+& The market field is fixed to \texttt{US}; stock and US session date
+identify each record uniquely. All within-query comparisons use eligible
+US stocks on that date. \\
+$O,H,L,P$ & Raw OHLC prices in USD per share.
 Prices must be positive with internally consistent High/Low bounds. \\
 $A$ & Positive Adjusted Close used for log returns. The vendor's corporate-action
 and historical-adjustment policy must be recorded. \\
 $V$ & Volume in a consistent share unit. Nonnegative observations can be query
 eligible; U24 additionally requires positive volume throughout its window. \\
-$DV=P V$ & Estimated traded value in currency units when volume is expressed
+$DV=P V$ & Estimated traded value in USD when volume is expressed
 in shares. Log traded value depends on consistent source units. \\
 $S$ & Positive historical shares outstanding compatible with raw $P$.
 The current merge uses exact recorded-date matches without filling;
 effective/publication availability still requires verification. \\
-Market / sector benchmark & Adjusted benchmark prices aligned to the
-corresponding market sessions; missing observations are not filled. \\
+Market / sector benchmark & Adjusted US market and sector benchmark prices
+aligned to US sessions; missing observations are not filled. \\
 \texttt{sector\_id} & Stock's historical sector, joined from membership
 records effective and known by the signal cutoff. \\
 $\mathrm{EPS}_{\mathrm{TTM}}$ & Supplied trailing-twelve-month earnings per
-share, in currency per share compatible with $P$; negative values are retained. \\
+share, in USD per share compatible with $P$; negative values are retained. \\
 $\mathrm{NI}_{\mathrm{TTM}}$ & Supplied trailing-twelve-month net income.
 The caller is responsible for consistent reporting periods and currency units. \\
 $E_c,E_p$ & Supplied current and previous equity in the same units as net
@@ -68,13 +71,13 @@ $\operatorname{MA}_w(x)$ and $\operatorname{sd}_w(x)$ denote complete-window
 mean and standard deviation over $w$ sessions, ending at $t$.
 Standard deviations use \texttt{ddof=0} by default.
 $\operatorname{Rel}(x)$ subtracts the median finite value in the eligible
-market/date query. $Z(x)$ is the market-specific train-fitted transformation
+US date query. $Z(x)$ is the US train-fitted transformation
 in Equation~\eqref{eq:feature-train-scaling}. The numerical tolerance is
 $\varepsilon=10^{-8}$; nonfinite values and ratios with effectively zero
 denominators are missing. Exceptions with explicit boundary rules, such as
 RSI on a flat window, are stated below.
 
-Let $\mathcal{Q}(x)$ be the subset of $\mathcal{Q}_{m,t}$ with a finite
+Let $\mathcal{Q}(x)$ be the subset of the eligible US query $\mathcal{Q}_t$ with a finite
 observation of quantity $x$. Every median, mean, standard deviation and
 quantile in a query uses the corresponding finite subset. A missing
 observation is never inserted as zero. In the default formulas, $P,H,L,O$
@@ -285,7 +288,8 @@ Quantiles use the implementation's default linear interpolation. Context
 statistics ignore missing values of their own inputs and are broadcast to
 the snapshot of each eligible stock. An empty valid set produces missing
 context rather than a fabricated zero. Their universe is the configured
-market/date query, not necessarily every stock in a national market.
+US date query, which represents the selected universe rather than the entire
+US equity market.
 
 \subsection{Fundamental \& Size: 3 IDs}
 \label{subsec:manifest-fundamentals}
@@ -316,7 +320,7 @@ require $E_c>0$, $E_p>0$ and average equity $>\varepsilon$. \\
 Sector membership and financial records use a backward availability join
 by market and ticker. Duplicate availability keys are rejected. Before
 the first usable release, dependent features remain missing. The current
-implementation subtracts a market/date median, including for U59/U60;
+implementation subtracts the eligible US query's median at date $t$, including for U59/U60;
 sector-relative fundamentals have not been implemented. Availability
 dates, accounting periods and historical shares require source validation
 before interpreting these features as point-in-time inputs.
@@ -325,7 +329,7 @@ before interpreting these features as point-in-time inputs.
 \label{subsec:manifest-order}
 
 The temporal order is T01, T02, T03, T04, T05, T06, T07, T08, T09, T10.
-The snapshot order is C01--C10, G01--G02, followed by
+The snapshot order is \featurerange{C01}{C10}, \featurerange{G01}{G02}, followed by
 U02, U03, U06, U07, U11, U12, U13, U15, U18, U20, U21, U24, U26,
 U27, U28, U30, U31, U38, U41, U42, U44, U46, U47, U57, U59, U60.
 An explicitly selected subset preserves this catalogue order within each
@@ -336,14 +340,14 @@ is authoritative for model inputs.
 \centering
 \caption{Additional sources required beyond the cleaned OHLCV panel.}
 \label{tab:manifest-external}
-\begin{tabularx}{\textwidth}{p{0.27\textwidth}p{0.20\textwidth}Y}
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.27\textwidth}>{\raggedright\arraybackslash}p{0.20\textwidth}Y}
 \toprule
 Source & Dependent IDs & Required alignment \\
 \midrule
-Market benchmark & C10, U06, U38 & Market and session; positive adjusted prices. \\
-Sector benchmark and membership & U07 & Sector/session prices and stock membership known by $t$. \\
+US market benchmark & C10, U06, U38 & US session; positive adjusted prices. \\
+US sector benchmark and membership & U07 & Sector/session prices and stock membership known by $t$. \\
 Historical shares & U57 & Exact recorded date in the present merge; historical availability and split units need validation. \\
-Financial releases & U59, U60 & Market/ticker and first usable release date; coherent TTM inputs and equity pairing. \\
+US company financial releases & U59, U60 & Ticker and first usable release date; coherent TTM inputs and equity pairing. \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -368,7 +372,7 @@ Signal cutoff & After close at $t$; exclude future targets and unavailable relea
 Lookback and query threshold & Sixty temporal rows; at least twenty input-valid stocks per query. \\
 Price basis & Raw technical OHLC; adjusted basis is configurable. Returns use Adjusted Close; DV and market cap use raw Close. \\
 Standard deviation & Population convention (\texttt{ddof=0}) for rolling/query volatility and scaler statistics. \\
-Scaler & C01/C02/C03/C05 only, fitted separately per market on finite train observations; denominator $\sigma+10^{-8}$. \\
+Scaler & C01/C02/C03/C05 only, fitted on finite US train observations; denominator $\sigma+10^{-8}$. \\
 RSI / ATR & Fourteen-session simple averages; configurable Wilder smoothing with full-window seed and restart after gaps. \\
 Bollinger bands & Twenty-session mean plus/minus two population price standard deviations. \\
 U06 / U07 / U42 horizons & Five sessions; U42 can instead use twenty. This is a documented default, not a measured optimum. \\

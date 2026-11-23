@@ -4,7 +4,14 @@
 
 \subsection{Data Sources and Stock Universe}
 \label{subsec:04-data-and-preprocessing-1}
-\placeholder{Reserve space for verified OHLCV sources, source versions, market, and universe selection policy.}
+This study uses the US stock dataset prepared by the project's daily-price
+collection and preprocessing pipeline. The stock universe is drawn from the
+configured US ticker list. Daily OHLCV and Adjusted Close are collected through
+the existing yfinance-based crawler; prices and financial inputs use compatible
+US-dollar units. Historical shares, benchmark histories and financial releases
+are additional inputs whose availability is checked before the dependent
+features are used. The data manifest records the selected tickers, observation
+period, source versions and US session calendar for each experiment.
 
 \subsection{Schema and Point-in-time Availability}
 \label{subsec:04-data-and-preprocessing-2}

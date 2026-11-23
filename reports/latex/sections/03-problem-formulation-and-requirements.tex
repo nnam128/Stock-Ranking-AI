@@ -4,7 +4,11 @@
 
 \subsection{Query Definition and Prediction Timeline}
 \label{subsec:03-problem-formulation-and-requirements-1}
-\placeholder{Define one query per signal date and the eligible tickers at that date.}
+A ranking query $\mathcal{Q}_t$ consists of the eligible stocks from the
+selected US universe on signal date $t$. Features use information available
+after the close of that US trading session. Eligibility is determined from
+observations known by this cutoff, independently of future labels. The model
+produces a relative ranking within each date's eligible US stocks.
 
 \subsection{Return and Volatility Targets}
 \label{subsec:03-problem-formulation-and-requirements-2}
