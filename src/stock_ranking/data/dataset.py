@@ -137,3 +137,32 @@ class RankingValidationSource(BaseValidationSource):
     def iter_batches(self):
         return iter(make_loader(self.dataset, batch_size=self.batch_size,
                                 num_workers=self.num_workers, validation=True))
+
+
+@dataclass(frozen=True)
+class RankingPredictionBatch:
+    inputs: ModelInputs
+    metadata: tuple[QueryMetadata, ...]
+
+
+class RankingPredictionSource:
+    """Prediction dates depend only on past/current inputs, never future labels."""
+
+    def __init__(self, dataset, *, start, end, min_input_stocks, batch_size=32):
+        self.dataset, self.batch_size = dataset, batch_size
+        if type(batch_size) is not int or batch_size < 1:
+            raise ValueError("batch_size must be positive")
+        inside = (dataset.dates >= pd.Timestamp(start)) & (dataset.dates <= pd.Timestamp(end))
+        ready = dataset.input_mask.sum(axis=1) >= min_input_stocks
+        self.positions = np.flatnonzero(inside & ready & (np.arange(len(dataset.dates)) >= dataset.lookback-1))
+
+    def iter_batches(self):
+        d = self.dataset
+        for start in range(0, len(self.positions), self.batch_size):
+            positions = self.positions[start:start+self.batch_size]
+            temporal = np.stack([d.temporal[i-d.lookback+1:i+1].transpose(1, 0, 2) for i in positions])
+            inputs = ModelInputs(torch.from_numpy(temporal.copy()).float(),
+                                 torch.from_numpy(d.snapshot[positions].copy()).float(),
+                                 torch.from_numpy(d.input_mask[positions].copy()).bool())
+            metadata = tuple(QueryMetadata(d.dates[i].date().isoformat(), d.tickers, d.risk_free_return) for i in positions)
+            yield RankingPredictionBatch(inputs, metadata)

@@ -7,15 +7,15 @@ import pandas as pd
 KEYS = ["date_id", "ticker_id"]
 
 
-def forward_targets(prices, sessions, tickers, *, horizon=5, epsilon=1e-8):
+def adjusted_open_prices(prices, sessions, tickers):
+    """Shared adjusted-open total-return proxy for labels and portfolio valuation."""
     sessions = pd.DatetimeIndex(sessions)
     if (sessions.empty or sessions.has_duplicates or sessions.isna().any()
             or sessions.tz is not None or not sessions.is_monotonic_increasing):
         raise ValueError("Target calendar must be unique, increasing and timezone-naive")
-    if type(horizon) is not int or horizon < 2:
-        raise ValueError("horizon must be an integer >= 2")
-    if not np.isfinite(epsilon) or epsilon <= 0:
-        raise ValueError("epsilon must be positive and finite")
+    tickers = tuple(tickers)
+    if not tickers or len(set(tickers)) != len(tickers):
+        raise ValueError("Tickers must be nonempty and unique")
     required = {*KEYS, "open", "close", "adj_close"}
     if required - set(prices.columns):
         raise ValueError(f"Missing target price columns: {sorted(required-set(prices.columns))}")
@@ -38,6 +38,18 @@ def forward_targets(prices, sessions, tickers, *, horizon=5, epsilon=1e-8):
     if "volume" in panel:
         valid &= np.isfinite(panel.volume) & panel.volume.gt(0)
     adjusted_open = (panel.open * panel.adj_close / panel.close).where(valid).unstack("ticker_id")
+    return adjusted_open.reindex(index=sessions, columns=tickers)
+
+
+def forward_targets(prices, sessions, tickers, *, horizon=5, epsilon=1e-8):
+    sessions = pd.DatetimeIndex(sessions)
+    tickers = tuple(tickers)
+    if type(horizon) is not int or horizon < 2:
+        raise ValueError("horizon must be an integer >= 2")
+    if not np.isfinite(epsilon) or epsilon <= 0:
+        raise ValueError("epsilon must be positive and finite")
+    adjusted_open = adjusted_open_prices(prices, sessions, tickers)
+    grid = pd.MultiIndex.from_product([sessions, tickers], names=KEYS)
     steps = np.log(adjusted_open).diff()
     windows = steps.rolling(horizon, min_periods=horizon)
     returns = windows.sum().shift(-(horizon+1))

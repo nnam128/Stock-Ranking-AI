@@ -13,8 +13,8 @@ from stock_ranking.features.contracts import SCALED_FEATURES
 from stock_ranking.inference import FeatureSchema, InferenceConfig, TargetTransforms
 from stock_ranking.models import ModelConfig
 
-from .config import RankingDataConfig
-from .dataset import RankingBatchSource, RankingDataset, RankingValidationSource, make_loader
+from .config import DateSplit, RankingDataConfig
+from .dataset import RankingBatchSource, RankingDataset, RankingValidationSource, RankingPredictionSource, make_loader
 from .preprocessing import InputTransforms, fit_input_transforms, fit_target_transforms
 from .targets import dense_relevance, forward_targets
 
@@ -50,6 +50,14 @@ class PreparedRankingData:
             raise ValueError("Use a held-out split for final-ranking validation")
         return RankingValidationSource(self.datasets[split], batch_size=self.config.batch_size if batch_size is None else batch_size,
                                        num_workers=num_workers)
+
+    def prediction_source(self, split="validation", *, batch_size=None):
+        partition = next((s for s in self.config.splits if s.name == split), None)
+        if partition is None:
+            raise ValueError(f"Unknown prediction split: {split}")
+        return RankingPredictionSource(self.datasets[split], start=partition.start, end=partition.end,
+                                       min_input_stocks=self.config.min_input_stocks,
+                                       batch_size=self.config.batch_size if batch_size is None else batch_size)
 
     def save_artifacts(self, output_dir):
         output = Path(output_dir)
@@ -253,7 +261,10 @@ def load_ranking_data(config_path, *, dataset_overrides=None, signal_dates=None)
     payload = json.loads(path.read_text(encoding="utf-8"))
     config = RankingDataConfig.from_json(path)
     if dataset_overrides:
-        config = replace(config, **dataset_overrides)
+        overrides = dict(dataset_overrides)
+        if "splits" in overrides:
+            overrides["splits"] = tuple(DateSplit(**s) if isinstance(s, dict) else s for s in overrides["splits"])
+        config = replace(config, **overrides)
     if config.market != "US":
         raise ValueError("File loader currently supports the US/XNYS calendar only")
     paths = {name: root / payload[name] for name in ("features_path", "prices_path")}
