@@ -109,7 +109,7 @@ def train_ablation(group_id: str, job: dict, signal_dates: dict, epochs: int,
 
     torch.set_num_threads(2)
     volume.reload()
-    name = f"{job['branch_mode']}_{job['head_mode']}"
+    name = job.get("name", f"{job['branch_mode']}_{job['head_mode']}")
     path = RUNS / group_id / name
     initialize_from = RUNS / job["initialize_from"] if job.get("initialize_from") else None
     print(f"Starting ablation {name}", flush=True)
@@ -118,7 +118,8 @@ def train_ablation(group_id: str, job: dict, signal_dates: dict, epochs: int,
                                  source_revision=source_revision, max_epochs=epochs, persist=volume.commit,
                                  dataset_overrides={"horizon": job["horizon"], "lookback": job["lookback"]},
                                  signal_dates=signal_dates, branch_mode=job["branch_mode"],
-                                 head_mode=job["head_mode"], initialize_from=initialize_from)
+                                 head_mode=job["head_mode"], initialize_from=initialize_from,
+                                 training_overrides=job.get("training_overrides"))
     finally:
         volume.commit()
     files = _bundle(path)
@@ -155,11 +156,13 @@ def _download(remote_prefix, filenames, destination, archive_name=None):
 
 @app.local_entrypoint()
 def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "pilot", sweep: bool = False,
-          ablation_from: str = "", reuse_sweep: str = ""):
+          ablation_from: str = "", reuse_sweep: str = "", finetune_from: str = ""):
     if not 1 <= epochs <= 50:
         raise ValueError("epochs must be between 1 and 50")
     if variant not in EXPERIMENTS:
         raise ValueError(f"variant must be one of {tuple(EXPERIMENTS)}")
+    if sum((bool(sweep), bool(ablation_from), bool(finetune_from))) > 1:
+        raise ValueError("Choose one experiment group")
     suffix = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:6]
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     source_hashes = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -169,6 +172,40 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
     destination = Path(output_dir)
     if not destination.is_absolute():
         destination = ROOT / destination
+    if finetune_from:
+        source_dir = Path(finetune_from).resolve()
+        selection = json.loads((source_dir / "selection.json").read_text())
+        window_plan = json.loads((source_dir / "sweep_plan.json").read_text())
+        checkpoint = source_dir / selection["selected_trial"] / "backbone_pretrained.pt"
+        checkpoint_hash = hashlib.sha256(checkpoint.read_bytes()).hexdigest()
+        experiment = json.loads((ROOT / EXPERIMENTS["pretrain"]).read_text())
+        group_id = "us47-finetune-"+suffix
+        destination /= group_id
+        destination.mkdir(parents=True, exist_ok=False)
+        jobs = []
+        for head in ("all", "return"):
+            for factor in (1, 10):
+                training = {key: experiment["training"][key]/factor
+                            for key in ("learning_rate", "encoder_learning_rate")}
+                jobs.append({"name": f"{head}_lr_div{factor}", "branch_mode": "parallel", "head_mode": head,
+                             "horizon": selection["horizon"], "lookback": selection["lookback"],
+                             "initialize_from": f"{source_dir.name}/{selection['selected_trial']}/backbone_pretrained.pt",
+                             "training_overrides": training})
+        plan = {"source_sweep": source_dir.name, "selected_window": selection,
+                "signal_dates": window_plan["signal_dates"], "source_checkpoint_sha256": checkpoint_hash,
+                "source_revision": revision, "seed": experiment["seed"], "max_epochs": epochs,
+                "jobs": jobs, "checkpoint_selection_includes_initial": True, "test_evaluated": False}
+        (destination / "finetune_plan.json").write_text(json.dumps(plan, indent=2)+"\n")
+        arguments = [(group_id, job, plan["signal_dates"], epochs, revision, source_hashes) for job in jobs]
+        summaries = []
+        for result in train_ablation.starmap(arguments, order_outputs=False):
+            _download(f"{group_id}/{result['name']}", result["files"], destination / result["name"], result.get("archive"))
+            summaries.append(result["summary"])
+            (destination / "finetune_results.json").write_text(json.dumps(summaries, indent=2)+"\n")
+            print(f"Downloaded {len(summaries)}/{len(jobs)}: {result['name']} "
+                  f"epoch={result['summary']['best_epoch']} IC={result['summary']['best_selection_score']:.6f}", flush=True)
+        print("Downloaded all fine-tuning diagnostics to", destination)
+        return
     if ablation_from:
         source_dir = Path(ablation_from).resolve()
         selection = json.loads((source_dir / "selection.json").read_text())

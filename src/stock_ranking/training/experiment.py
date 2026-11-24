@@ -26,7 +26,7 @@ from .validation import FinalRankingValidator
 
 def run_experiment(config_path, output_dir, *, device="cpu", source_revision=None,
                    max_epochs=None, persist=None, dataset_overrides=None, signal_dates=None,
-                   branch_mode="parallel", head_mode="all", initialize_from=None):
+                   branch_mode="parallel", head_mode="all", initialize_from=None, training_overrides=None):
     """Do not evaluate test/reserve; persist() can commit a remote Volume."""
     config_path = Path(config_path).resolve()
     root = next(p for p in config_path.parents if (p / "pyproject.toml").is_file())
@@ -67,6 +67,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     model = MultitaskRankingModel(data.model_config(**model_options), branch_mode=branch_mode)
     loss_config = LossConfig(top_k=data.config.top_k, **loss_options)
     training_values = dict(config["training"])
+    training_values.update(training_overrides or {})
     if max_epochs is not None:
         training_values["max_epochs"] = max_epochs
     training_config = TrainingConfig(**training_values)
@@ -156,15 +157,21 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     if persist is not None:
         persist()
     epoch_start = time.monotonic()
+    best_finetuned_validation = None
+    best_finetuned_epoch = 0
 
     def save_epoch(record):
-        nonlocal epoch_start
+        nonlocal epoch_start, best_finetuned_validation, best_finetuned_epoch
         payload = asdict(record)
         payload["seconds"] = time.monotonic()-epoch_start
         with (output / "history.jsonl").open("a") as stream:
             stream.write(json.dumps(payload)+"\n")
         if record.improved:
             save_checkpoint(model, output / "best.pt", target_transforms=data.target_transforms,
+                            inference_config=data.inference_config, manifest=manifest, ranking_mode=ranking_mode)
+        if best_finetuned_validation is None or record.validation.score > best_finetuned_validation.score:
+            best_finetuned_validation, best_finetuned_epoch = record.validation, record.epoch
+            save_checkpoint(model, output / "best_finetuned.pt", target_transforms=data.target_transforms,
                             inference_config=data.inference_config, manifest=manifest, ranking_mode=ranking_mode)
         print(f"Epoch {record.epoch}: loss={record.training.total_loss:.6f} "
               f"val_{selection_metric}={record.validation.score:.6f} "
@@ -176,22 +183,27 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
 
     result = trainer.fit(data.train_source(), validator, on_epoch_end=save_epoch, initial_validation=initial)
     restored = load_checkpoint(output / "best.pt", map_location=device)
-    rows = []
-    # Check the saved model, then export only held-out validation predictions.
-    with torch.inference_mode():
+
+    @torch.inference_mode()
+    def export_predictions(predictor, filename, *, verify_selected=False):
+        rows = []
         for index, batch in enumerate(data.validation_source().iter_batches()):
-            predictions = restored.predict(batch.inputs, batch.metadata, feature_schema=data.feature_schema)
-            if index == 0:
+            predictions = predictor.predict(batch.inputs, batch.metadata, feature_schema=data.feature_schema)
+            if verify_selected and index == 0:
                 device_inputs = ModelInputs(batch.inputs.temporal.to(device),
                                             batch.inputs.snapshot.to(device),
                                             batch.inputs.valid_mask.to(device))
                 expected = model(device_inputs)
-                actual = restored.model(device_inputs)
+                actual = predictor.model(device_inputs)
                 for name in expected.predictions:
                     torch.testing.assert_close(actual.predictions[name], expected.predictions[name])
             for query in predictions:
                 rows.extend({"signal_date": query.signal_date, **asdict(item)} for item in query.items)
-    pd.DataFrame(rows).to_csv(output / "validation_predictions.csv", index=False)
+        pd.DataFrame(rows).to_csv(output / filename, index=False)
+
+    export_predictions(restored, "validation_predictions.csv", verify_selected=True)
+    finetuned = load_checkpoint(output / "best_finetuned.pt", map_location=device)
+    export_predictions(finetuned, "finetuned_validation_predictions.csv")
     summary = {
         "run_id": output.name, "epochs_completed": len(result.history),
         "horizon": data.config.horizon, "lookback": data.config.lookback,
@@ -203,6 +215,9 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
                                     result.history[result.best_epoch-1].validation).rank_ic_queries,
         "checkpoint_selection_includes_initial": True,
         "best_selection_stage": "initial" if result.best_epoch == 0 else "finetuned",
+        "best_finetuned_epoch": best_finetuned_epoch,
+        "best_finetuned_rank_ic": best_finetuned_validation.rank_ic,
+        "best_finetuned_ndcg": best_finetuned_validation.final_ndcg,
         "initial_validation_ndcg": initial.final_ndcg,
         "initial_validation_rank_ic": initial.rank_ic,
         "top_k": data.config.top_k, "stopped_early": result.stopped_early,

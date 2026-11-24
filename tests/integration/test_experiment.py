@@ -67,15 +67,20 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
         assert (output / "backbone_pretrained.pt").is_file()
         assert summary["pretraining"]["internal_validation_last_date"] < str(dates[20].date())
     assert (output / "best.pt").is_file()
+    assert (output / "best_finetuned.pt").is_file()
     assert (output / "data/input_transforms.json").is_file()
     history = [json.loads(line) for line in (output / "history.jsonl").read_text().splitlines()]
     assert history[0]["improved"] == (summary["best_epoch"] == 1)
+    assert summary["best_finetuned_epoch"] == 1
+    assert summary["best_finetuned_ndcg"] == history[0]["validation"]["final_ndcg"]
     initial = json.loads((output / "initial_validation.json").read_text())
     assert initial["epoch"] == 0
     assert initial["validation"]["final_ndcg"] == summary["initial_validation_ndcg"]
     predictions = pd.read_csv(output / "validation_predictions.csv")
     assert len(predictions) == len(data.datasets["validation"])*3
     assert predictions.signal_date.nunique() == len(data.datasets["validation"])
+    trained_predictions = pd.read_csv(output / "finetuned_validation_predictions.csv")
+    assert len(trained_predictions) == len(predictions)
     if pretraining:
         source = load_checkpoint(output / "backbone_pretrained.pt").model
         if summary["best_epoch"] == 0:
