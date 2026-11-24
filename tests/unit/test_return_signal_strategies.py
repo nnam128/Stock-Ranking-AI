@@ -1,10 +1,13 @@
 from dataclasses import replace
+import importlib.util
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from stock_ranking.inference.ensemble import ReturnSignalConfig, build_return_signals
+from stock_ranking.backtesting import BacktestConfig, run_backtest
 
 
 def examples():
@@ -81,6 +84,21 @@ def test_market_trend_filter_changes_permission_without_changing_model_order():
     assert initial.trade_allowed.all() and not blocked.trade_allowed.any()
     assert initial.ticker.tolist() == blocked.ticker.tolist()
     assert initial.strategy_score.tolist() == blocked.strategy_score.tolist()
+
+
+def test_blocked_initial_signal_does_not_move_the_rebalance_calendar():
+    path = Path(__file__).resolve().parents[2] / "scripts/search_top5_strategies.py"
+    spec = importlib.util.spec_from_file_location("search_top5_for_tests", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    dates = pd.bdate_range("2023-01-03", periods=6)
+    frame = pd.DataFrame({"signal_date": dates[:-1].strftime("%Y-%m-%d"), "ticker": "A",
+                          "final_rank": 1, "trade_allowed": [False, True, True, True, True]})
+    signals = module.rankings_from_frame(frame)
+    assert dates[0] in signals and signals[dates[0]] == []
+    prices = pd.DataFrame({"A": [100.]*6}, index=dates)
+    result = run_backtest(prices, signals, BacktestConfig(top_k=1, holding_period=2, rebalance_every=2))
+    assert result.trades.iloc[0].date == dates[3]
 
 
 @pytest.mark.parametrize("options", [{"method": "unknown"}, {"method": "mean"}, {"momentum_lookback": 0},

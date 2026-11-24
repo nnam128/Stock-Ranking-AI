@@ -93,6 +93,7 @@ def test_rank_weights_follow_signal_rank_after_buffer_retention():
 
 @pytest.mark.parametrize("options", [{"rank_buffer": 4}, {"weighting": "unknown"},
     {"risk_lookback": 1}, {"covariance_shrinkage": 2},
+    {"rank_weight_decay": 0}, {"rank_weight_decay": True},
     {"weighting": "inverse_volatility", "max_position_weight": .1}])
 def test_invalid_policies_fail(options):
     with pytest.raises(ValueError):

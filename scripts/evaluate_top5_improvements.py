@@ -42,7 +42,11 @@ def policy_comparison(source, output, model_label=None):
                 "price_sha256": price_hash, "configs": {name: asdict(cfg) for name, cfg in configs.items()}}
     if (output / "comparison.csv").is_file():
         saved = json.loads((output / "manifest.json").read_text())
-        if saved["identity"] != identity:
+        saved_identity = dict(saved["identity"])
+        # Older cached policies omit newly added, inactive config options.
+        saved_identity["configs"] = {name: asdict(BacktestConfig(**values))
+                                     for name, values in saved_identity["configs"].items()}
+        if saved_identity != identity:
             raise ValueError("Cached policy results do not match current predictions/configs")
         return pd.read_csv(output / "comparison.csv")
     output.mkdir(parents=True, exist_ok=False)
