@@ -22,7 +22,7 @@ from .contracts import (
 )
 
 
-_TASKS = ("return_loss", "log_volatility_loss", "ranking_loss")
+_TASKS = ("return_loss", "log_volatility_loss", "ranking_loss", "return_ranking_loss")
 
 
 class Trainer:
@@ -75,10 +75,12 @@ class Trainer:
             batches_seen += 1
             for name in _TASKS:
                 task = getattr(result, name)
+                if task is None:
+                    continue
                 sums[name] += task.value.detach().item() * task.queries_used
                 used[name] += task.queries_used
                 skipped[name] += task.queries_skipped
-            if not any(getattr(result, name).queries_used for name in _TASKS):
+            if not any(getattr(result, name) is not None and getattr(result, name).queries_used for name in _TASKS):
                 skipped_batches += 1
                 continue
             result.total.backward()
@@ -99,12 +101,13 @@ class Trainer:
             self.objective.config.return_weight,
             self.objective.config.log_volatility_weight,
             self.objective.config.ranking_weight,
+            self.objective.config.return_ranking_weight,
         )
         total = sum(weight * (summaries[name].mean or 0.0)
                     for name, weight in zip(_TASKS, weights))
         return EpochMetrics(
             batches_seen, optimizer_steps, skipped_batches,
-            *(summaries[name] for name in _TASKS), total, max_norm,
+            *(summaries[name] for name in _TASKS[:3]), total, max_norm, summaries["return_ranking_loss"],
         )
 
     def fit(

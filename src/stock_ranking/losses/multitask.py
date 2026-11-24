@@ -5,7 +5,7 @@ from torch import nn
 from stock_ranking.models.contracts import ModelOutputs
 
 from .contracts import LossConfig, MultitaskLossResult, MultitaskTargets, TaskLoss
-from .ranking import PairwiseNDCGLoss
+from .ranking import PairwiseNDCGLoss, dense_return_relevance
 from .regression import MaskedHuberLoss
 
 
@@ -15,6 +15,7 @@ class MultitaskLoss(nn.Module):
         self.config = config
         self.regression = MaskedHuberLoss(config.huber_delta)
         self.ranking = PairwiseNDCGLoss(config.top_k)
+        self.return_ranking = PairwiseNDCGLoss(config.return_ranking_top_k)
 
     def forward(self, outputs: ModelOutputs, targets: MultitaskTargets) -> MultitaskLossResult:
         outputs.validate()
@@ -40,4 +41,12 @@ class MultitaskLoss(nn.Module):
                 result = objective(predictions, labels, mask & outputs.valid_mask)
                 total = total + weight * result.value
             results.append(result)
-        return MultitaskLossResult(total, *results)
+        auxiliary = TaskLoss(reference.new_zeros(()), 0, outputs.valid_mask.shape[0])
+        if self.config.return_ranking_weight > 0:
+            if outputs.standardized_return is None:
+                raise ValueError("return ranking requires a return head")
+            mask = targets.return_mask & outputs.valid_mask
+            labels = dense_return_relevance(targets.standardized_return, mask)
+            auxiliary = self.return_ranking(outputs.standardized_return, labels, mask)
+            total = total+self.config.return_ranking_weight*auxiliary.value
+        return MultitaskLossResult(total, *results, auxiliary)

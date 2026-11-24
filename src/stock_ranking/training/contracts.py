@@ -138,6 +138,7 @@ class EpochMetrics:
     ranking_loss: TaskLossSummary
     total_loss: float
     max_pre_clip_grad_norm: float
+    return_ranking_loss: TaskLossSummary | None = None
 
 
 @dataclass(frozen=True)
