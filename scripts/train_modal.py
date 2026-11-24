@@ -8,6 +8,7 @@ import subprocess
 import sys
 import shutil
 import uuid
+import zipfile
 
 import modal
 
@@ -41,6 +42,15 @@ for relative in (
 app = modal.App("stock-ranking-backbone-pilot", image=image)
 
 
+def _bundle(path):
+    files = sorted(p for p in path.rglob("*") if p.is_file() and p.name != "artifacts.zip")
+    with zipfile.ZipFile(path / "artifacts.zip", "w", compression=zipfile.ZIP_STORED) as archive:
+        for file in files:
+            archive.write(file, str(file.relative_to(path)))
+    volume.commit()
+    return [str(file.relative_to(path)) for file in files]
+
+
 def _verify_sources(source_hashes):
     for relative, expected in source_hashes.items():
         content = (REMOTE / relative).read_bytes()
@@ -62,8 +72,8 @@ def train(run_id: str, epochs: int, source_revision: str, source_hashes: dict, v
                                  source_revision=source_revision, max_epochs=epochs, persist=volume.commit)
     finally:
         volume.commit()
-    files = [str(path.relative_to(RUNS / run_id)) for path in (RUNS / run_id).rglob("*") if path.is_file()]
-    return {"summary": summary, "files": sorted(files)}
+    files = _bundle(RUNS / run_id)
+    return {"summary": summary, "files": files, "archive": "artifacts.zip"}
 
 
 @app.function(gpu="T4", cpu=2, memory=4096, timeout=1200, max_containers=3, volumes={str(RUNS): volume})
@@ -86,8 +96,8 @@ def train_window(sweep_id: str, job: dict, signal_dates: dict, epochs: int,
                                  initialize_from=RUNS / job["initialize_from"] if job.get("initialize_from") else None)
     finally:
         volume.commit()
-    files = [str(p.relative_to(path)) for p in path.rglob("*") if p.is_file()]
-    return {"name": name, "summary": summary, "files": sorted(files)}
+    files = _bundle(path)
+    return {"name": name, "summary": summary, "files": files, "archive": "artifacts.zip"}
 
 
 @app.function(gpu="T4", cpu=2, memory=4096, timeout=1200, max_containers=3, volumes={str(RUNS): volume})
@@ -111,12 +121,27 @@ def train_ablation(group_id: str, job: dict, signal_dates: dict, epochs: int,
                                  head_mode=job["head_mode"], initialize_from=initialize_from)
     finally:
         volume.commit()
-    return {"name": name, "summary": summary,
-            "files": sorted(str(p.relative_to(path)) for p in path.rglob("*") if p.is_file())}
+    files = _bundle(path)
+    return {"name": name, "summary": summary, "files": files, "archive": "artifacts.zip"}
 
 
-def _download(remote_prefix, filenames, destination):
+def _download(remote_prefix, filenames, destination, archive_name=None):
     destination.mkdir(parents=True, exist_ok=False)
+    if archive_name is not None:
+        if archive_name != "artifacts.zip":
+            raise ValueError("Unexpected archive name")
+        local_archive = destination / archive_name
+        with local_archive.open("wb") as stream:
+            for chunk in volume.read_file(f"{remote_prefix}/{archive_name}"):
+                stream.write(chunk)
+        with zipfile.ZipFile(local_archive) as archive:
+            if set(archive.namelist()) != set(filenames):
+                raise ValueError("Run archive manifest mismatch")
+            for filename in archive.namelist():
+                if Path(filename).is_absolute() or ".." in Path(filename).parts:
+                    raise ValueError("Invalid artifact path")
+            archive.extractall(destination)
+        return
     for filename in filenames:
         relative = Path(filename)
         if relative.is_absolute() or ".." in relative.parts:
@@ -169,7 +194,7 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
         def run_stage(jobs):
             arguments = [(group_id, job, plan["signal_dates"], epochs, revision, source_hashes) for job in jobs]
             for result in train_ablation.starmap(arguments, order_outputs=False):
-                _download(f"{group_id}/{result['name']}", result["files"], destination / result["name"])
+                _download(f"{group_id}/{result['name']}", result["files"], destination / result["name"], result.get("archive"))
                 summaries.append(result["summary"])
                 (destination / "ablation_results.json").write_text(json.dumps(summaries, indent=2)+"\n")
                 print(f"Downloaded {len(summaries)}/12: {result['name']} "
@@ -209,7 +234,7 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
         arguments = [(sweep_id, job, plan["signal_dates"], epochs, revision, source_hashes) for job in plan["jobs"]]
         summaries = []
         for result in train_window.starmap(arguments, order_outputs=False):
-            _download(f"{sweep_id}/{result['name']}", result["files"], destination / result["name"])
+            _download(f"{sweep_id}/{result['name']}", result["files"], destination / result["name"], result.get("archive"))
             summaries.append(result["summary"])
             (destination / "sweep_results.json").write_text(json.dumps(summaries, indent=2)+"\n")
             print(f"Downloaded {len(summaries)}/{len(arguments)}: {result['name']} "
@@ -219,6 +244,6 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
     run_id = f"us47-{variant}-"+suffix
     result = train.remote(run_id, epochs, revision, source_hashes, variant)
     destination /= run_id
-    _download(run_id, result["files"], destination)
+    _download(run_id, result["files"], destination, result.get("archive"))
     print(json.dumps(result["summary"], indent=2))
     print("Downloaded run artifacts to", destination)
