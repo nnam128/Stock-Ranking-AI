@@ -30,6 +30,7 @@ def package(output, directories):
             if key not in table:
                 table[key] = table.trial.map(lambda name: templates[name][key])
         table["directory"] = str(directory)
+        table["evaluation_reference_trial"] = plan.get("evaluation_reference_trial", "")
         tables.append(table)
     catalog = pd.concat(tables, ignore_index=True).sort_values(
         ["ndcg_at_10", "ndcg_at_5", "trial"], ascending=[False, False, True])
@@ -45,11 +46,20 @@ def package(output, directories):
     for filename in ("config.json", "feature_schema.json", "input_transforms.json", "target_transforms.json",
                      "inference_config.json", "manifest.json", "splits.json"):
         shutil.copy2(source / "data" / filename, output / "data" / filename)
+    evaluation_floor = None
+    if best.evaluation_reference_trial:
+        reference = Path(best.directory).parent / best.evaluation_reference_trial
+        reference_config = reference / "data/inference_config.json"
+        shutil.copy2(reference_config, output / "data/evaluation_reference_inference_config.json")
+        evaluation_floor = json.loads(reference_config.read_text())["volatility_floor"]
     checkpoint_hash = hashlib.sha256((output / "best.pt").read_bytes()).hexdigest()
     manifest = {"criterion": "Highest measured trained-checkpoint validation NDCG@10 among supplied matched-date runs",
                 "source_trial": str(source), "checkpoint_sha256": checkpoint_hash,
+                "evaluation_reference_trial": best.evaluation_reference_trial,
+                "evaluation_volatility_floor": evaluation_floor,
                 "epoch": int(best.epoch), "horizon": int(best.horizon), "lookback": int(best.lookback),
                 "ndcg_at_10": float(best.ndcg_at_10), "ndcg_at_5": float(best.ndcg_at_5),
+                "native_selection_ndcg": float(best.native_selection_ndcg) if "native_selection_ndcg" in best and pd.notna(best.native_selection_ndcg) else None,
                 "ic_at_10": float(best.ic_at_10), "rank_ic": float(best.rank_ic),
                 "ndcg10_minus_random": float(best.ndcg10_minus_random),
                 "ndcg10_random_delta_ci_95": [float(best.ndcg10_minus_random_ci_low), float(best.ndcg10_minus_random_ci_high)],

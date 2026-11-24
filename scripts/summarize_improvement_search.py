@@ -62,6 +62,7 @@ def summarize(directory):
         dates = dates["signal_dates"]
     window = plan["selected_window"]
     primary = plan.get("primary_metric", "ndcg_at_5")
+    reference_trial = directory.parent / plan["evaluation_reference_trial"] if plan.get("evaluation_reference_trial") else None
     data = load_ranking_data(ROOT / plan.get("data_config", "configs/data/us_47_h5.json"),
                              dataset_overrides={"horizon": window["horizon"], "lookback": window["lookback"],
                                                 "top_k": int(primary.rsplit("_", 1)[-1])},
@@ -99,22 +100,27 @@ def summarize(directory):
                 if key.startswith(("temporal_encoder.", "cross_sectional_encoder.")):
                     torch.testing.assert_close(value, initial.model.state_dict()[key], rtol=0, atol=0)
         for stage, filename in (("selected", "validation_predictions.csv"), ("trained", "finetuned_validation_predictions.csv")):
-            metrics = daily_metrics(trial, filename).reindex(dates)
-            if metrics.ndcg_at_5.isna().any():
+            native_metrics = daily_metrics(trial, filename).reindex(dates)
+            if native_metrics.ndcg_at_5.isna().any():
                 raise ValueError(f"Unmatched validation dates: {name}")
             expected = summary["best_validation_ndcg" if stage == "selected" else "best_finetuned_ndcg"]
-            if abs(metrics[f"ndcg_at_{summary['top_k']}"].mean()-expected) > 1e-6:
+            if abs(native_metrics[f"ndcg_at_{summary['top_k']}"].mean()-expected) > 1e-6:
                 raise ValueError(f"Export disagrees with selected weights: {name}/{stage}")
             cpu = FinalRankingValidator(trial_data.validation_source(), checkpoints[stage].postprocessor,
                                         selection_metric="ndcg").evaluate(checkpoints[stage].model)
             if abs(cpu.final_ndcg-expected) > .001:
                 raise ValueError(f"CPU/GPU NDCG mismatch: {name}/{stage}")
-            audits.append({"trial": name, "stage": stage, "cpu_ndcg5": cpu.final_ndcg,
-                           "gpu_ndcg5": expected, "absolute_error": abs(cpu.final_ndcg-expected)})
+            audits.append({"trial": name, "stage": stage, "selection_top_k": summary["top_k"],
+                           "cpu_selection_ndcg": cpu.final_ndcg, "gpu_selection_ndcg": expected,
+                           "absolute_error": abs(cpu.final_ndcg-expected)})
+            metrics = daily_metrics(trial, filename, target_trial=reference_trial).reindex(dates) if reference_trial else native_metrics
+            if metrics.ndcg_at_5.isna().any():
+                raise ValueError("Evaluation reference must cover the same dates and tickers")
             row = {"trial": name, "candidate": job["candidate"], "seed": job["seed_override"], "stage": stage,
                    "horizon": job["horizon"], "lookback": job["lookback"],
                    "epoch": summary["best_epoch" if stage == "selected" else "best_finetuned_epoch"],
-                   "initial_ndcg5": summary["initial_validation_ndcg"], "parameters": summary["parameters"],
+                   "initial_selection_ndcg": summary["initial_validation_ndcg"], "selection_top_k": summary["top_k"],
+                   "native_selection_ndcg": expected, "parameters": summary["parameters"],
                    **metrics.mean().to_dict(), "checkpoint": f"{name}/{'best.pt' if stage == 'selected' else 'best_finetuned.pt'}"}
             for metric in ("ndcg_at_5", "ndcg_at_10", "ic_at_10", "rank_ic", "ndcg5_minus_random", "ndcg10_minus_random", "top5_forward_return_excess"):
                 row[f"{metric}_ci_low"], row[f"{metric}_ci_high"] = ci(metrics[metric])
@@ -165,6 +171,7 @@ def summarize(directory):
                             "confidence": .95, "multiple_comparison_adjustment": False},
               "scope": "Exploratory validation search with epoch selection; intervals do not remove selection bias",
               "test_evaluated": False, "forward_returns": "Overlapping forward-window diagnostics, not a portfolio backtest",
+              "evaluation_reference_trial": str(reference_trial) if reference_trial else None,
               "audits": audits}
     (directory / "improvement_audit.json").write_text(json.dumps(report, indent=2)+"\n")
     os.environ.setdefault("MPLCONFIGDIR", str(Path(tempfile.gettempdir()) / "stock-ranking-matplotlib"))
