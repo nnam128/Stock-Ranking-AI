@@ -78,6 +78,9 @@ class ValidationResult:
     final_ndcg: float
     queries_used: int
     top_k: int
+    rank_ic: float | None = None
+    rank_ic_queries: int = 0
+    selection_metric: str = "ndcg"
 
     def __post_init__(self) -> None:
         _finite_number("final_ndcg", self.final_ndcg)
@@ -85,6 +88,17 @@ class ValidationResult:
             raise ValueError("final_ndcg must be in [0, 1]")
         _positive_integer("queries_used", self.queries_used)
         _positive_integer("top_k", self.top_k)
+        if self.selection_metric not in ("ndcg", "rank_ic"):
+            raise ValueError("selection_metric must be ndcg or rank_ic")
+        if self.rank_ic is not None:
+            if isinstance(self.rank_ic, bool) or not math.isfinite(self.rank_ic) or not -1 <= self.rank_ic <= 1:
+                raise ValueError("rank_ic must be finite and in [-1, 1]")
+        if self.selection_metric == "rank_ic" and self.rank_ic is None:
+            raise ValueError("Rank IC selection requires a defined rank_ic")
+
+    @property
+    def score(self):
+        return self.final_ndcg if self.selection_metric == "ndcg" else self.rank_ic
 
 
 class BaseValidator(ABC):
@@ -132,3 +146,9 @@ class FitResult:
     best_epoch: int
     best_ndcg: float
     stopped_early: bool
+    best_rank_ic: float | None = None
+    selection_metric: str = "ndcg"
+
+    @property
+    def best_score(self):
+        return self.best_ndcg if self.selection_metric == "ndcg" else self.best_rank_ic

@@ -35,4 +35,5 @@ def plan_window_sweep(config_path):
         raise ValueError("No common train or validation dates survive across all windows")
     return {"config": config, "signal_dates": {name: sorted(values) for name, values in common.items()},
             "jobs": jobs, "test_evaluated": False,
-            "selection_policy": "Highest best fine-tuned validation NDCG@10 on matched dates; one fixed seed"}
+            "selection_policy": config.get("selection_metric", "best_finetuned_validation_ndcg_at_10")+
+                                " on matched dates; one fixed seed"}

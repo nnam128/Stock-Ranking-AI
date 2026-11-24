@@ -72,7 +72,8 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     training_config = TrainingConfig(**training_values)
     trainer = Trainer(model, MultitaskLoss(loss_config), training_config, device=device)
     processor = PredictionPostprocessor(data.target_transforms, data.inference_config, ranking_mode=ranking_mode)
-    validator = FinalRankingValidator(data.validation_source(), processor)
+    selection_metric = config.get("selection_metric", "ndcg")
+    validator = FinalRankingValidator(data.validation_source(), processor, selection_metric=selection_metric)
     dataset_version = hashlib.sha256(json.dumps(data.provenance, sort_keys=True).encode()).hexdigest()
     manifest = InferenceManifest(output.name, dataset_version, "fold-0", data.config.horizon,
                                  data.feature_schema)
@@ -84,6 +85,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     resolved = {
         "name": config["name"], "seed": seed, "source_revision": source_revision,
         "branch_mode": branch_mode, "head_mode": head_mode, "ranking_mode": ranking_mode,
+        "selection_metric": selection_metric,
         "source_sha256": source_hash.hexdigest(),
         "model": asdict(model.config), "loss": asdict(loss_config),
         "dataset": asdict(data.config),
@@ -146,7 +148,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     (output / "experiment.json").write_text(json.dumps(resolved, indent=2)+"\n")
     with torch.inference_mode():
         initial = validator.evaluate(model.eval())
-    print(f"Initial validation NDCG@{initial.top_k}: {initial.final_ndcg:.6f}", flush=True)
+    print(f"Initial validation {selection_metric}: {initial.score:.6f}; NDCG@{initial.top_k}: {initial.final_ndcg:.6f}", flush=True)
     epoch_start = time.monotonic()
 
     def save_epoch(record):
@@ -159,7 +161,8 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
             save_checkpoint(model, output / "best.pt", target_transforms=data.target_transforms,
                             inference_config=data.inference_config, manifest=manifest, ranking_mode=ranking_mode)
         print(f"Epoch {record.epoch}: loss={record.training.total_loss:.6f} "
-              f"val_ndcg@{record.validation.top_k}={record.validation.final_ndcg:.6f} "
+              f"val_{selection_metric}={record.validation.score:.6f} "
+              f"ndcg@{record.validation.top_k}={record.validation.final_ndcg:.6f} "
               f"best={record.improved} seconds={payload['seconds']:.1f}", flush=True)
         if persist is not None:
             persist()
@@ -188,7 +191,11 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "horizon": data.config.horizon, "lookback": data.config.lookback,
         "branch_mode": branch_mode, "head_mode": head_mode, "ranking_mode": ranking_mode,
         "best_epoch": result.best_epoch, "best_validation_ndcg": result.best_ndcg,
+        "best_validation_rank_ic": result.best_rank_ic, "selection_metric": result.selection_metric,
+        "best_selection_score": result.best_score,
+        "rank_ic_queries_at_best": result.history[result.best_epoch-1].validation.rank_ic_queries,
         "initial_validation_ndcg": initial.final_ndcg,
+        "initial_validation_rank_ic": initial.rank_ic,
         "top_k": data.config.top_k, "stopped_early": result.stopped_early,
         "parameters": sum(p.numel() for p in model.parameters()),
         "train_queries": len(data.datasets["train"]),

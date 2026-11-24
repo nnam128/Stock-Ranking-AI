@@ -82,7 +82,8 @@ def train_window(sweep_id: str, job: dict, signal_dates: dict, epochs: int,
         summary = run_experiment(REMOTE / EXPERIMENTS["pretrain"], path, device="cuda",
                                  source_revision=source_revision, max_epochs=epochs, persist=volume.commit,
                                  dataset_overrides={"horizon": job["horizon"], "lookback": job["lookback"]},
-                                 signal_dates=signal_dates)
+                                 signal_dates=signal_dates,
+                                 initialize_from=RUNS / job["initialize_from"] if job.get("initialize_from") else None)
     finally:
         volume.commit()
     files = [str(p.relative_to(path)) for p in path.rglob("*") if p.is_file()]
@@ -129,7 +130,7 @@ def _download(remote_prefix, filenames, destination):
 
 @app.local_entrypoint()
 def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "pilot", sweep: bool = False,
-          ablation_from: str = ""):
+          ablation_from: str = "", reuse_sweep: str = ""):
     if not 1 <= epochs <= 50:
         raise ValueError("epochs must be between 1 and 50")
     if variant not in EXPERIMENTS:
@@ -172,7 +173,7 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
                 summaries.append(result["summary"])
                 (destination / "ablation_results.json").write_text(json.dumps(summaries, indent=2)+"\n")
                 print(f"Downloaded {len(summaries)}/12: {result['name']} "
-                      f"NDCG={result['summary']['best_validation_ndcg']:.6f}", flush=True)
+                      f"score={result['summary'].get('best_selection_score', result['summary']['best_validation_ndcg']):.6f}", flush=True)
 
         run_stage([{"branch_mode": branch, "head_mode": "all", "horizon": horizon, "lookback": lookback}
                    for branch in ("gru", "transformer")])
@@ -190,6 +191,17 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
         destination /= sweep_id
         destination.mkdir(parents=True, exist_ok=False)
         plan = plan_window_sweep(ROOT / SWEEP_CONFIG)
+        if reuse_sweep:
+            reused = Path(reuse_sweep).resolve()
+            original_plan = json.loads((reused / "sweep_plan.json").read_text())
+            if original_plan["signal_dates"] != plan["signal_dates"]:
+                raise ValueError("Pretrained reuse requires identical matched cohorts")
+            for job in plan["jobs"]:
+                name = f"h{job['horizon']:02d}_l{job['lookback']:03d}"
+                if not (reused / name / "backbone_pretrained.pt").is_file():
+                    raise ValueError(f"Missing pretrained checkpoint: {name}")
+                job["initialize_from"] = f"{reused.name}/{name}/backbone_pretrained.pt"
+            plan["reused_pretraining_sweep"] = reused.name
         plan["source_revision"] = revision
         plan["max_epochs_override"] = epochs
         (destination / "sweep_plan.json").write_text(json.dumps(plan, indent=2)+"\n")
@@ -201,7 +213,7 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
             summaries.append(result["summary"])
             (destination / "sweep_results.json").write_text(json.dumps(summaries, indent=2)+"\n")
             print(f"Downloaded {len(summaries)}/{len(arguments)}: {result['name']} "
-                  f"NDCG={result['summary']['best_validation_ndcg']:.6f}", flush=True)
+                  f"score={result['summary'].get('best_selection_score', result['summary']['best_validation_ndcg']):.6f}", flush=True)
         print("Downloaded all sweep checkpoints and artifacts to", destination)
         return
     run_id = f"us47-{variant}-"+suffix

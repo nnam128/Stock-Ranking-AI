@@ -5,8 +5,10 @@ python scripts/summarize_window_sweep.py artifacts/modal/us47-windows-...
 
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -21,6 +23,7 @@ def summarize(directory):
     directory = Path(directory).resolve()
     plan = json.loads((directory / "sweep_plan.json").read_text())
     dates = plan["signal_dates"]["validation"]
+    selection_metric = "rank_ic" if "rank_ic" in plan["config"]["selection_metric"] else "ndcg"
     features = pd.read_parquet(ROOT / "data/processed/features/US_features.parquet",
                                columns=["date_id", "ticker_id", "T03"])
     features["signal_date"] = features.date_id.dt.strftime("%Y-%m-%d")
@@ -66,6 +69,8 @@ def summarize(directory):
         metrics = pd.DataFrame(records)
         if abs(metrics.ndcg.mean()-summary["best_validation_ndcg"]) > 1e-6:
             raise ValueError(f"Exported predictions disagree with checkpoint summary: {name}")
+        if summary.get("selection_metric") == "rank_ic" and abs(metrics.rank_ic.mean()-summary["best_validation_rank_ic"]) > 1e-6:
+            raise ValueError(f"Exported Rank IC disagrees with selected checkpoint: {name}")
         monthly = metrics.groupby(metrics.signal_date.str[:7]).ndcg.mean()
         rows.append({
             "trial": name, "horizon": job["horizon"], "lookback": job["lookback"],
@@ -73,6 +78,8 @@ def summarize(directory):
             "random_expected_ndcg": metrics.random_expected.mean(),
             "momentum20_ndcg": metrics.momentum20_ndcg.mean(),
             "mean_rank_ic": metrics.rank_ic.mean(), "worst_month_ndcg": monthly.min(),
+            "rank_ic_std": metrics.rank_ic.std(), "rank_ic_queries": metrics.rank_ic.count(),
+            "positive_ic_fraction": metrics.rank_ic.dropna().gt(0).mean(),
             "initial_ndcg_before_finetune": summary["initial_validation_ndcg"],
             "best_epoch": summary["best_epoch"], "epochs_completed": summary["epochs_completed"],
             "train_queries": summary["train_queries"], "validation_queries": summary["validation_queries"],
@@ -92,15 +99,22 @@ def summarize(directory):
     boot = matrix.to_numpy()[indices].mean(axis=1)
     table["ndcg_ci_low"] = np.quantile(boot, .025, axis=0)
     table["ndcg_ci_high"] = np.quantile(boot, .975, axis=0)
-    table = table.sort_values("validation_ndcg", ascending=False).reset_index(drop=True)
+    ic_matrix = daily.pivot(index="signal_date", columns="trial", values="rank_ic").reindex(index=dates, columns=table.trial)
+    ic_boot = np.nanmean(ic_matrix.to_numpy()[indices], axis=1)
+    table["rank_ic_ci_low"] = np.quantile(ic_boot, .025, axis=0)
+    table["rank_ic_ci_high"] = np.quantile(ic_boot, .975, axis=0)
+    primary = "mean_rank_ic" if selection_metric == "rank_ic" else "validation_ndcg"
+    table = table.sort_values(primary, ascending=False).reset_index(drop=True)
     best, second = table.iloc[0], table.iloc[1]
     columns = list(matrix.columns)
-    difference = boot[:, columns.index(best.trial)]-boot[:, columns.index(second.trial)]
+    selection_boot = ic_boot if selection_metric == "rank_ic" else boot
+    difference = selection_boot[:, columns.index(best.trial)]-selection_boot[:, columns.index(second.trial)]
     selection = {
         "selected_trial": best.trial, "horizon": int(best.horizon), "lookback": int(best.lookback),
         "validation_ndcg": float(best.validation_ndcg), "checkpoint": best.checkpoint,
+        "validation_rank_ic": float(best.mean_rank_ic), "selection_metric": selection_metric,
         "runner_up": second.trial,
-        "best_minus_runner_up": float(best.validation_ndcg-second.validation_ndcg),
+        "best_minus_runner_up": float(best[primary]-second[primary]),
         "paired_difference_ci_95": np.quantile(difference, [.025, .975]).tolist(),
         "bootstrap": {"type": "circular_moving_block", "block_sessions": block, "replicates": 2000},
         "scope": "Exploratory selection on validation 2023, seed 42, identical train/validation signal dates",
@@ -112,10 +126,11 @@ def summarize(directory):
     monthly.to_csv(directory / "monthly_validation_ndcg.csv")
     (directory / "selection.json").write_text(json.dumps(selection, indent=2)+"\n")
 
+    os.environ.setdefault("MPLCONFIGDIR", str(Path(tempfile.gettempdir()) / "stock-ranking-matplotlib"))
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    grid = table.pivot(index="horizon", columns="lookback", values="validation_ndcg").sort_index().sort_index(axis=1)
+    grid = table.pivot(index="horizon", columns="lookback", values=primary).sort_index().sort_index(axis=1)
     fig, ax = plt.subplots(figsize=(7.5, 4.8), layout="constrained")
     values = grid.to_numpy()
     heat = ax.imshow(values, cmap="viridis", aspect="auto")
@@ -124,8 +139,8 @@ def summarize(directory):
     ax.set(xticks=range(len(grid.columns)), xticklabels=grid.columns,
            yticks=range(len(grid.index)), yticklabels=grid.index,
            xlabel="Lookback (trading sessions)", ylabel="Horizon (trading sessions)",
-           title=f"Validation NDCG@10 · {count} matched dates · seed 42")
-    fig.colorbar(heat, ax=ax, label="Best fine-tuned NDCG@10")
+           title=f"Validation {selection_metric} · {count} matched dates · seed 42")
+    fig.colorbar(heat, ax=ax, label="Mean Spearman Rank IC" if selection_metric == "rank_ic" else "NDCG@10")
     fig.savefig(directory / "window_sweep.png", dpi=250)
     fig.savefig(directory / "window_sweep.pdf")
     plt.close(fig)

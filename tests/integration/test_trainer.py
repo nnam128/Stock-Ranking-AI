@@ -97,6 +97,23 @@ def test_epoch_callback_includes_best_and_early_stopping_epochs(trainer, batch):
     assert result.stopped_early
 
 
+def test_rank_ic_selects_checkpoint_by_ic_even_when_negative_and_ndcg_disagrees(trainer, batch):
+    class ICValidator(BaseValidator):
+        def __init__(self):
+            self.values = iter([(.6, -.3), (.2, -.1), (.9, -.2)])
+
+        def evaluate(self, model):
+            ndcg, ic = next(self.values)
+            return ValidationResult(ndcg, 1, 2, rank_ic=ic, rank_ic_queries=1, selection_metric="rank_ic")
+
+    trainer.config = replace(trainer.config, max_epochs=3)
+    result = trainer.fit(ListSource([batch]), ICValidator())
+    assert result.best_epoch == 2
+    assert result.best_score == result.best_rank_ic == -.1
+    assert result.best_ndcg == .2
+    assert result.selection_metric == "rank_ic"
+
+
 def test_missing_batch_never_applies_adamw_decay_or_advances_optimizer_state(trainer, batch):
     trainer.train_epoch([batch])
     before = deepcopy(trainer.model.state_dict())

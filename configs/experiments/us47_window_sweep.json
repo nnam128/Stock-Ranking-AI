@@ -5,6 +5,6 @@
   "matched_splits": ["train", "validation"],
   "seed": 42,
   "max_epochs": 20,
-  "selection_metric": "best_finetuned_validation_ndcg_at_10",
+  "selection_metric": "best_finetuned_validation_rank_ic",
   "test_evaluated": false
 }

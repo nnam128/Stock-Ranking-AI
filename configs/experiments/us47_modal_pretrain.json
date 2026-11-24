@@ -2,6 +2,7 @@
   "name": "us47_h5_pretrain_finetune",
   "data_config": "configs/data/us_47_h5.json",
   "seed": 42,
+  "selection_metric": "rank_ic",
   "model": {
     "temporal_hidden_size": 128,
     "temporal_num_layers": 2,

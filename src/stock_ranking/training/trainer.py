@@ -104,7 +104,7 @@ class Trainer:
         self, source: BaseBatchSource, validator: BaseValidator, *,
         on_epoch_end: Callable[[EpochRecord], None] | None = None,
     ) -> FitResult:
-        """Select by final NDCG@K and restore the best model and optimizer in memory.
+        """Select by the validator's metric and restore model/optimizer in memory.
 
         Data and validation adapters must implement the proposal's fold protocol.
         This is not an exact-resume checkpoint: RNG/data-source state is not saved.
@@ -114,6 +114,7 @@ class Trainer:
         best_score = float("-inf")
         best_epoch = bad_epochs = 0
         best_model = best_optimizer = None
+        best_validation = None
         stopped_early = False
         for epoch in range(1, self.config.max_epochs + 1):
             training = self.train_epoch(source.iter_batches(epoch))
@@ -126,11 +127,14 @@ class Trainer:
                 raise TypeError("validator must return ValidationResult")
             if validation.top_k != self.objective.config.top_k:
                 raise ValueError("validation top_k must match loss top_k")
-            improved = validation.final_ndcg > best_score + self.config.min_delta
+            if history and validation.selection_metric != history[0].validation.selection_metric:
+                raise ValueError("Checkpoint selection metric cannot change during fit")
+            improved = validation.score > best_score + self.config.min_delta
             record = EpochRecord(epoch, training, validation, improved)
             history.append(record)
             if improved:
-                best_score, best_epoch, bad_epochs = validation.final_ndcg, epoch, 0
+                best_score, best_epoch, bad_epochs = validation.score, epoch, 0
+                best_validation = validation
                 best_model = deepcopy(self.model.state_dict())
                 best_optimizer = deepcopy(self.optimizer.state_dict())
             else:
@@ -145,4 +149,5 @@ class Trainer:
         self.optimizer.load_state_dict(best_optimizer)
         self.optimizer.zero_grad(set_to_none=True)
         self.model.eval()
-        return FitResult(tuple(history), best_epoch, best_score, stopped_early)
+        return FitResult(tuple(history), best_epoch, best_validation.final_ndcg, stopped_early,
+                         best_validation.rank_ic, best_validation.selection_metric)
