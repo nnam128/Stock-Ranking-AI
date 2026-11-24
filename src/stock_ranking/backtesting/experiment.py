@@ -47,9 +47,9 @@ def backtest_checkpoints(checkpoints, config, *, data_config, output_dir, split=
     results, sources = {}, []
     common_prices = None
 
-    def retain(label, rankings, cfg, prices):
-        result = run_backtest(prices, rankings, cfg)
-        gross = run_backtest(prices, rankings, replace(cfg, commission_bps=0., slippage_bps=0.))
+    def retain(label, rankings, cfg, prices, risk_prices=None):
+        result = run_backtest(prices, rankings, cfg, risk_prices=risk_prices)
+        gross = run_backtest(prices, rankings, replace(cfg, commission_bps=0., slippage_bps=0.), risk_prices=risk_prices)
         destination = output / label
         destination.mkdir()
         for name in ("daily", "trades", "positions", "cohorts", "events"):
@@ -79,7 +79,8 @@ def backtest_checkpoints(checkpoints, config, *, data_config, output_dir, split=
         partition = next((s for s in data.config.splits if s.name == split), None)
         if partition is None:
             raise ValueError(f"Checkpoint does not declare split: {split}")
-        dates = data.datasets[split].dates
+        all_dates = data.datasets[split].dates
+        dates = all_dates
         dates = dates[(dates >= pd.Timestamp(partition.start)) & (dates <= pd.Timestamp(partition.end))]
         rows = raw_prices.loc[raw_prices.date_id.isin(dates) & raw_prices.ticker_id.isin(data.config.tickers)]
         prices = adjusted_open_prices(rows, dates, data.config.tickers)
@@ -94,7 +95,12 @@ def backtest_checkpoints(checkpoints, config, *, data_config, output_dir, split=
                 predictions.extend({"signal_date": query.signal_date, **asdict(item)} for item in query.items)
                 coverage.append({"signal_date": query.signal_date, "status": query.status,
                                  "candidates": query.eligible_count})
-        result = retain(label, rankings, config, prices)
+        risk_prices = None
+        if config.weighting != "equal":
+            history_dates = all_dates[all_dates <= dates[-1]]
+            history_rows = raw_prices.loc[raw_prices.date_id.isin(history_dates) & raw_prices.ticker_id.isin(data.config.tickers)]
+            risk_prices = adjusted_open_prices(history_rows, history_dates, data.config.tickers)
+        result = retain(label, rankings, config, prices, risk_prices)
         pd.DataFrame(predictions).to_csv(output / label / "predictions.csv", index=False)
         pd.DataFrame(coverage).to_csv(output / label / "signal_coverage.csv", index=False)
         sources.append({"label": label, "checkpoint": str(checkpoint),
@@ -112,7 +118,7 @@ def backtest_checkpoints(checkpoints, config, *, data_config, output_dir, split=
         print(f"{label}: net return={result.metrics['total_return']:.4f}, "
               f"Sharpe={result.metrics['annualized_sharpe']}, input-only signals={len(rankings)}", flush=True)
     universe_signals = {date: list(common_prices.columns) for date in common_prices.index}
-    universe_config = replace(config, top_k=len(common_prices.columns))
+    universe_config = replace(config, top_k=len(common_prices.columns), rank_buffer=None, weighting="equal", max_position_weight=1.)
     retain("equal_weight_universe", universe_signals, universe_config, common_prices)
     retain("buy_hold_universe", universe_signals,
            replace(universe_config, holding_period=len(common_prices)-2, rebalance_every=len(common_prices)), common_prices)
@@ -125,6 +131,7 @@ def backtest_checkpoints(checkpoints, config, *, data_config, output_dir, split=
                 "benchmark_policy": "Same calendar, initial capital and per-side execution costs; full-universe equal weights",
                 "liquidity": "No volume participation/market impact model; missing held quotes cause an explicit failure",
                 "turnover": "Two-sided absolute mid-price traded notional divided by pretrade NAV",
+                "risk_estimation": "Historical simple adjusted-open returns through signal t, including prior-split history; never entry t+1 or later prices",
                 "scope": "Fixed historical ticker universe; validation results are exploratory after model selection"}
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2)+"\n")
     print(comparison.to_string(index=False))
