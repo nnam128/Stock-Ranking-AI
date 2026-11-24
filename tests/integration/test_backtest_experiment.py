@@ -14,7 +14,8 @@ from stock_ranking.training import save_checkpoint, save_output_fusion
 
 
 @pytest.mark.parametrize("output_fusion", [False, True])
-def test_saved_checkpoint_to_net_nav_uses_input_only_signals_and_frozen_artifacts(tmp_path, monkeypatch, output_fusion):
+@pytest.mark.parametrize("weighting", ["equal", "minimum_variance"])
+def test_saved_checkpoint_to_net_nav_uses_input_only_signals_and_frozen_artifacts(tmp_path, monkeypatch, output_fusion, weighting):
     dates = pd.bdate_range("2022-01-03", periods=40)
     rows = []
     for index, ticker in enumerate(("A", "B", "C")):
@@ -58,7 +59,8 @@ def test_saved_checkpoint_to_net_nav_uses_input_only_signals_and_frozen_artifact
     config_path.write_text('{"prices_path":"prices.parquet"}')
     frame.to_parquet(tmp_path / "prices.parquet", index=False)
     monkeypatch.setattr("stock_ranking.backtesting.experiment.load_ranking_data", lambda *args, **kwargs: data)
-    execution = BacktestConfig(initial_cash=1000., top_k=1, holding_period=2, rebalance_every=2)
+    execution = BacktestConfig(initial_cash=1000., top_k=1, holding_period=2, rebalance_every=2,
+                               weighting=weighting, risk_lookback=5)
     first = backtest_checkpoints({"model": checkpoint}, execution, data_config=config_path,
                                  output_dir=tmp_path / "first")
     manifest = json.loads((tmp_path / "first/manifest.json").read_text())
@@ -67,6 +69,9 @@ def test_saved_checkpoint_to_net_nav_uses_input_only_signals_and_frozen_artifact
     assert manifest["models"][0]["supervised_queries_not_used_for_signal_selection"] == 17
     assert set(first) == {"model", "equal_weight_universe", "buy_hold_universe"}
     assert first["model"].daily.cash.min() >= 0
+    assert first["model"].cohorts.allocation_policy.eq(weighting).all()
+    if weighting != "equal":
+        assert first["model"].cohorts.risk_observations.eq(5).all()
     validation = data.datasets["validation"]
     for name in ("returns", "log_volatility", "relevance"):
         getattr(validation, name)[:] = np.nan

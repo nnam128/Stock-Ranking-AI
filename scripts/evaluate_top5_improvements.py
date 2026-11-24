@@ -19,12 +19,15 @@ from stock_ranking.backtesting import BacktestConfig, run_backtest
 from stock_ranking.data import adjusted_open_prices
 
 
-def policy_comparison(source, output):
+def policy_comparison(source, output, model_label=None):
     source, output = Path(source).resolve(), Path(output).resolve()
     manifest = json.loads((source / "manifest.json").read_text())
     if manifest["split"] != "validation" or manifest["test_evaluated"]:
         raise ValueError("This experiment is restricted to saved validation predictions")
-    model = manifest["models"][0]
+    matches = [model for model in manifest["models"] if model_label is None or model["label"] == model_label]
+    if not matches:
+        raise ValueError(f"No model with label: {model_label}")
+    model = matches[0]
     prediction_path = source / model["label"] / "predictions.csv"
     price_path = ROOT / model["data_source"]["prices_path"]["path"]
     expected_price_hash = model["data_source"]["prices_path"]["sha256"]
@@ -137,11 +140,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source", type=Path, default=ROOT / "artifacts/backtests/us47-selected-return-only-top5-validation-2023-20261124")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--model", help="Choose a model label from a source containing multiple checkpoints")
     parser.add_argument("--training-group", type=Path)
     parser.add_argument("--training-backtest", type=Path)
     args = parser.parse_args()
     if bool(args.training_group) != bool(args.training_backtest):
         parser.error("Supply both --training-group and --training-backtest")
-    policy_comparison(args.source, args.output)
+    policy_comparison(args.source, args.output, args.model)
     if args.training_group:
         attach_training(args.training_group, args.training_backtest, args.output)
