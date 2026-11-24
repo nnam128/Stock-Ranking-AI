@@ -127,3 +127,13 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
                    for name, value in initialized.state_dict().items() if name.startswith("heads."))
         resolved = json.loads((independent_output / "experiment.json").read_text())
         assert resolved["seed"] == resolved["dataset"]["seed"] == 7
+        if branch_mode == "parallel":
+            for branch, heads, encoder in (("gru", "return_volatility", "temporal_encoder"),
+                                            ("transformer", "ltr", "cross_sectional_encoder")):
+                routed = tmp_path / f"routed-{branch}"
+                run_experiment(path, routed, max_epochs=1, branch_mode=branch, head_mode=heads,
+                    initialize_from=output / "backbone_pretrained.pt", initialization_scope="encoders",
+                    training_overrides={"freeze_encoders": True}, selection_metric_override="ndcg")
+                trained = load_checkpoint(routed / "best_finetuned.pt").model
+                for name, value in getattr(trained, encoder).state_dict().items():
+                    torch.testing.assert_close(value, getattr(source, encoder).state_dict()[name], rtol=0, atol=0)

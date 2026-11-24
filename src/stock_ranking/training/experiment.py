@@ -121,7 +121,8 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     if initialize_from is not None:
         source_path = Path(initialize_from)
         source = load_checkpoint(source_path, map_location=device)
-        if source.model.branch_mode != branch_mode or source.manifest.feature_schema != data.feature_schema:
+        if ((initialization_scope == "all" and source.model.branch_mode != branch_mode)
+                or source.manifest.feature_schema != data.feature_schema):
             raise ValueError("Pretrained branch architecture and feature schema must match")
         source_inputs = InputTransforms.from_dict(json.loads((source_path.parent / "data/input_transforms.json").read_text()))
         if source_inputs != data.input_transforms or source.postprocessor.transforms != data.target_transforms:
@@ -130,7 +131,10 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         for attr in attrs:
             destination_module = getattr(model, attr)
             if destination_module is not None:
-                destination_module.load_state_dict(getattr(source.model, attr).state_dict(), strict=True)
+                source_module = getattr(source.model, attr)
+                if source_module is None:
+                    raise ValueError(f"Source checkpoint has no {attr} to initialize")
+                destination_module.load_state_dict(source_module.state_dict(), strict=True)
         if initialization_scope == "all":
             for name, head in model.heads.items():
                 head.load_state_dict(source.model.heads[name].state_dict(), strict=True)

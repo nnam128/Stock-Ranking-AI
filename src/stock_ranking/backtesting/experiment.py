@@ -10,7 +10,7 @@ import re
 import pandas as pd
 
 from stock_ranking.data import InputTransforms, adjusted_open_prices, load_ranking_data
-from stock_ranking.training import load_checkpoint
+from stock_ranking.training import load_predictor
 
 from .engine import run_backtest
 
@@ -62,10 +62,11 @@ def backtest_checkpoints(checkpoints, config, *, data_config, output_dir, split=
 
     for label, checkpoint in checkpoints.items():
         checkpoint = Path(checkpoint).resolve()
-        artifacts = checkpoint.parent / "data"
+        predictor = load_predictor(checkpoint, map_location="cpu")
+        component_paths = getattr(predictor, "checkpoint_paths", {}) or {"model": checkpoint}
+        artifacts = next(iter(component_paths.values())).parent / "data"
         saved_config = json.loads((artifacts / "config.json").read_text())
         saved_splits = json.loads((artifacts / "splits.json").read_text())
-        predictor = load_checkpoint(checkpoint, map_location="cpu")
         if predictor.manifest.horizon != config.holding_period:
             raise ValueError("Portfolio holding_period must match checkpoint prediction horizon")
         # Rebuild train-only preparation and verify it against frozen artifacts.
@@ -73,6 +74,8 @@ def backtest_checkpoints(checkpoints, config, *, data_config, output_dir, split=
         data = load_ranking_data(data_config, dataset_overrides=saved_config,
                                  signal_dates={"train": saved_splits["train"]["signal_dates"]})
         _verify_preprocessing(data, predictor, artifacts)
+        for component in component_paths.values():
+            _verify_preprocessing(data, predictor, component.parent / "data")
         partition = next((s for s in data.config.splits if s.name == split), None)
         if partition is None:
             raise ValueError(f"Checkpoint does not declare split: {split}")
@@ -96,6 +99,9 @@ def backtest_checkpoints(checkpoints, config, *, data_config, output_dir, split=
         pd.DataFrame(coverage).to_csv(output / label / "signal_coverage.csv", index=False)
         sources.append({"label": label, "checkpoint": str(checkpoint),
                         "checkpoint_sha256": hashlib.sha256(checkpoint.read_bytes()).hexdigest(),
+                        "component_checkpoints": {role: {"path": str(component),
+                            "sha256": hashlib.sha256(component.read_bytes()).hexdigest()}
+                            for role, component in component_paths.items()},
                         "ranking_mode": predictor.postprocessor.ranking_mode,
                         "inference_config": asdict(predictor.postprocessor.config),
                         "heads": list(predictor.model.heads), "signal_queries": len(rankings),

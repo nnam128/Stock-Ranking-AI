@@ -1,6 +1,9 @@
 """One checkpoint format for a selected model and its prediction artifacts."""
 
 from dataclasses import asdict, fields
+import hashlib
+import json
+import os
 from pathlib import Path
 
 import torch
@@ -8,6 +11,7 @@ import torch
 from stock_ranking.inference import (
     FeatureSchema, InferenceConfig, InferenceManifest, PredictionPostprocessor,
     Predictor, TargetTransforms,
+    OutputFusionPredictor,
 )
 from stock_ranking.models import ModelConfig, MultitaskRankingModel
 
@@ -34,6 +38,8 @@ def save_checkpoint(
     not included, so this does not provide exact training resumption.
     """
     # Constructor checks agreement between model dimensions, policy and manifest.
+    if model.branch_mode == "output_fusion":
+        raise ValueError("Use save_output_fusion to reference the two independently trained checkpoints")
     Predictor(model, PredictionPostprocessor(target_transforms, inference_config, ranking_mode=ranking_mode), manifest)
     payload = {
         "format_version": _FORMAT_VERSION,
@@ -81,3 +87,50 @@ def load_checkpoint(
     model.load_state_dict(payload["state_dict"], strict=True, assign=True)
     return Predictor(model.eval(), PredictionPostprocessor(transforms, inference_config,
                                                            ranking_mode=payload.get("ranking_mode", "fusion")), manifest)
+
+
+def _check_component_artifacts(paths):
+    """Independent components must use the same retained dates and input scaling."""
+    for name in ("input_transforms.json", "splits.json"):
+        artifacts = [json.loads((path.parent / "data" / name).read_text()) for path in paths]
+        if artifacts[0] != artifacts[1]:
+            raise ValueError(f"Output fusion component preprocessing/date artifacts differ: {name}")
+
+
+def save_output_fusion(temporal_checkpoint, ranking_checkpoint, path, *, fusion_weight=.5):
+    """Save a hash-checked reference to two existing trained checkpoints, without a new weight format."""
+    paths = {"temporal": Path(temporal_checkpoint).resolve(), "ranking": Path(ranking_checkpoint).resolve()}
+    components = {name: load_checkpoint(component) for name, component in paths.items()}
+    OutputFusionPredictor(**components, fusion_weight=fusion_weight)
+    _check_component_artifacts(list(paths.values()))
+    path = Path(path).resolve()
+    if path.suffix != ".json":
+        raise ValueError("Output fusion references must use a .json path")
+    payload = {"kind": "output_fusion", "fusion_weight": fusion_weight, "components": {
+        name: {"checkpoint": os.path.relpath(component, path.parent),
+               "sha256": hashlib.sha256(component.read_bytes()).hexdigest()}
+        for name, component in paths.items()}}
+    path.write_text(json.dumps(payload, indent=2)+"\n")
+
+
+def load_predictor(path, *, map_location="cpu"):
+    """Load an ordinary checkpoint or an output-fusion JSON reference for inference/backtests."""
+    path = Path(path).resolve()
+    if path.suffix != ".json":
+        return load_checkpoint(path, map_location=map_location)
+    payload = json.loads(path.read_text())
+    if (not isinstance(payload, dict) or set(payload) != {"kind", "fusion_weight", "components"}
+            or payload["kind"] != "output_fusion" or not isinstance(payload["components"], dict)
+            or set(payload["components"]) != {"temporal", "ranking"}):
+        raise ValueError("Invalid output fusion reference")
+    paths, components = {}, {}
+    for name, record in payload["components"].items():
+        if not isinstance(record, dict) or set(record) != {"checkpoint", "sha256"}:
+            raise ValueError("Invalid output fusion checkpoint reference")
+        component = (path.parent / record["checkpoint"]).resolve()
+        if hashlib.sha256(component.read_bytes()).hexdigest() != record["sha256"]:
+            raise ValueError(f"Output fusion checkpoint hash changed: {name}")
+        paths[name] = component
+        components[name] = load_checkpoint(component, map_location=map_location)
+    _check_component_artifacts(list(paths.values()))
+    return OutputFusionPredictor(**components, fusion_weight=payload["fusion_weight"], checkpoint_paths=paths)
