@@ -55,10 +55,13 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
     commits = []
     output = tmp_path / "run"
     summary = run_experiment(path, output, max_epochs=1, persist=lambda: commits.append(True), branch_mode=branch_mode)
-    assert summary["epochs_completed"] == summary["best_epoch"] == 1
+    assert summary["epochs_completed"] == 1
+    assert summary["best_epoch"] in (0, 1)
+    assert summary["checkpoint_selection_includes_initial"]
+    assert summary["best_validation_ndcg"] >= summary["initial_validation_ndcg"]
     assert summary["checkpoint_reload_verified"]
     assert summary["test_evaluated"] is False
-    assert len(commits) == (5 if pretraining else 2)
+    assert len(commits) == (6 if pretraining else 3)
     if pretraining:
         assert summary["pretraining"]["all_enabled_encoders_changed"]
         assert (output / "backbone_pretrained.pt").is_file()
@@ -66,12 +69,19 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
     assert (output / "best.pt").is_file()
     assert (output / "data/input_transforms.json").is_file()
     history = [json.loads(line) for line in (output / "history.jsonl").read_text().splitlines()]
-    assert history[0]["improved"] is True
+    assert history[0]["improved"] == (summary["best_epoch"] == 1)
+    initial = json.loads((output / "initial_validation.json").read_text())
+    assert initial["epoch"] == 0
+    assert initial["validation"]["final_ndcg"] == summary["initial_validation_ndcg"]
     predictions = pd.read_csv(output / "validation_predictions.csv")
     assert len(predictions) == len(data.datasets["validation"])*3
     assert predictions.signal_date.nunique() == len(data.datasets["validation"])
     if pretraining:
         source = load_checkpoint(output / "backbone_pretrained.pt").model
+        if summary["best_epoch"] == 0:
+            selected = load_checkpoint(output / "best.pt").model
+            for name, value in selected.state_dict().items():
+                torch.testing.assert_close(value, source.state_dict()[name], rtol=0, atol=0)
         for head_mode in ("return", "volatility", "ltr"):
             reused_output = tmp_path / head_mode
             reused = run_experiment(path, reused_output, max_epochs=1, branch_mode=branch_mode,

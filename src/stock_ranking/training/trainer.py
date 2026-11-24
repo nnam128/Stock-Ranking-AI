@@ -103,18 +103,33 @@ class Trainer:
     def fit(
         self, source: BaseBatchSource, validator: BaseValidator, *,
         on_epoch_end: Callable[[EpochRecord], None] | None = None,
+        initial_validation: ValidationResult | None = None,
     ) -> FitResult:
         """Select by the validator's metric and restore model/optimizer in memory.
 
         Data and validation adapters must implement the proposal's fold protocol.
         This is not an exact-resume checkpoint: RNG/data-source state is not saved.
         The returned model remains in eval mode and can be saved separately.
+        Pass the evaluation of the current weights as initial_validation to keep
+        the pre-fine-tuning model eligible as epoch 0 without evaluating it twice.
+        Patience tracks progress between trained epochs. min_delta controls that
+        patience only; every strictly better checkpoint remains eligible.
         """
         history = []
         best_score = float("-inf")
+        patience_score = float("-inf")
         best_epoch = bad_epochs = 0
         best_model = best_optimizer = None
         best_validation = None
+        if initial_validation is not None:
+            if not isinstance(initial_validation, ValidationResult):
+                raise TypeError("initial_validation must be ValidationResult")
+            if initial_validation.top_k != self.objective.config.top_k:
+                raise ValueError("validation top_k must match loss top_k")
+            best_validation = initial_validation
+            best_score = initial_validation.score
+            best_model = deepcopy(self.model.state_dict())
+            best_optimizer = deepcopy(self.optimizer.state_dict())
         stopped_early = False
         for epoch in range(1, self.config.max_epochs + 1):
             training = self.train_epoch(source.iter_batches(epoch))
@@ -127,16 +142,18 @@ class Trainer:
                 raise TypeError("validator must return ValidationResult")
             if validation.top_k != self.objective.config.top_k:
                 raise ValueError("validation top_k must match loss top_k")
-            if history and validation.selection_metric != history[0].validation.selection_metric:
+            if best_validation is not None and validation.selection_metric != best_validation.selection_metric:
                 raise ValueError("Checkpoint selection metric cannot change during fit")
-            improved = validation.score > best_score + self.config.min_delta
+            improved = validation.score > best_score
             record = EpochRecord(epoch, training, validation, improved)
             history.append(record)
             if improved:
-                best_score, best_epoch, bad_epochs = validation.score, epoch, 0
+                best_score, best_epoch = validation.score, epoch
                 best_validation = validation
                 best_model = deepcopy(self.model.state_dict())
                 best_optimizer = deepcopy(self.optimizer.state_dict())
+            if validation.score > patience_score + self.config.min_delta:
+                patience_score, bad_epochs = validation.score, 0
             else:
                 bad_epochs += 1
                 if bad_epochs >= self.config.patience:

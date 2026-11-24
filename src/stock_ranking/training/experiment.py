@@ -86,6 +86,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "name": config["name"], "seed": seed, "source_revision": source_revision,
         "branch_mode": branch_mode, "head_mode": head_mode, "ranking_mode": ranking_mode,
         "selection_metric": selection_metric,
+        "checkpoint_selection_includes_initial": True,
         "source_sha256": source_hash.hexdigest(),
         "model": asdict(model.config), "loss": asdict(loss_config),
         "dataset": asdict(data.config),
@@ -149,6 +150,11 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     with torch.inference_mode():
         initial = validator.evaluate(model.eval())
     print(f"Initial validation {selection_metric}: {initial.score:.6f}; NDCG@{initial.top_k}: {initial.final_ndcg:.6f}", flush=True)
+    (output / "initial_validation.json").write_text(json.dumps({"epoch": 0, "validation": asdict(initial)}, indent=2)+"\n")
+    save_checkpoint(model, output / "best.pt", target_transforms=data.target_transforms,
+                    inference_config=data.inference_config, manifest=manifest, ranking_mode=ranking_mode)
+    if persist is not None:
+        persist()
     epoch_start = time.monotonic()
 
     def save_epoch(record):
@@ -168,7 +174,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
             persist()
         epoch_start = time.monotonic()
 
-    result = trainer.fit(data.train_source(), validator, on_epoch_end=save_epoch)
+    result = trainer.fit(data.train_source(), validator, on_epoch_end=save_epoch, initial_validation=initial)
     restored = load_checkpoint(output / "best.pt", map_location=device)
     rows = []
     # Check the saved model, then export only held-out validation predictions.
@@ -193,7 +199,10 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "best_epoch": result.best_epoch, "best_validation_ndcg": result.best_ndcg,
         "best_validation_rank_ic": result.best_rank_ic, "selection_metric": result.selection_metric,
         "best_selection_score": result.best_score,
-        "rank_ic_queries_at_best": result.history[result.best_epoch-1].validation.rank_ic_queries,
+        "rank_ic_queries_at_best": (initial if result.best_epoch == 0 else
+                                    result.history[result.best_epoch-1].validation).rank_ic_queries,
+        "checkpoint_selection_includes_initial": True,
+        "best_selection_stage": "initial" if result.best_epoch == 0 else "finetuned",
         "initial_validation_ndcg": initial.final_ndcg,
         "initial_validation_rank_ic": initial.rank_ic,
         "top_k": data.config.top_k, "stopped_early": result.stopped_early,

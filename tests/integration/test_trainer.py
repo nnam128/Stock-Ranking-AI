@@ -114,6 +114,60 @@ def test_rank_ic_selects_checkpoint_by_ic_even_when_negative_and_ndcg_disagrees(
     assert result.selection_metric == "rank_ic"
 
 
+def test_initial_checkpoint_survives_worse_finetuning_and_restores_optimizer(trainer, batch):
+    before = deepcopy(trainer.model.state_dict())
+    source = ListSource([batch])
+    result = trainer.fit(source, ScriptedValidator([.7, .6, .5]),
+                         initial_validation=ValidationResult(.8, 1, 2))
+    assert result.best_epoch == 0
+    assert result.best_ndcg == .8
+    assert result.stopped_early
+    assert source.epochs == [1, 2, 3]
+    assert not any(record.improved for record in result.history)
+    assert not trainer.optimizer.state
+    for name, value in trainer.model.state_dict().items():
+        torch.testing.assert_close(value, before[name], rtol=0, atol=0)
+    assert not trainer.model.training
+    assert all(parameter.grad is None for parameter in trainer.model.parameters())
+
+
+def test_finetuned_checkpoint_can_replace_epoch_zero(trainer, batch):
+    validator = ScriptedValidator([.6, .5, .4])
+    result = trainer.fit(ListSource([batch]), validator, initial_validation=ValidationResult(.3, 1, 2))
+    assert result.best_epoch == 1
+    assert result.best_ndcg == .6
+    for name, value in trainer.model.state_dict().items():
+        torch.testing.assert_close(value, validator.snapshots[0][name], rtol=0, atol=0)
+    assert all(state["step"].item() == 1 for state in trainer.optimizer.state.values())
+
+
+def test_initial_baseline_does_not_stop_an_improving_finetune_too_early(trainer, batch):
+    trainer.config = replace(trainer.config, max_epochs=4)
+    result = trainer.fit(ListSource([batch]), ScriptedValidator([.4, .5, .6, .9]),
+                         initial_validation=ValidationResult(.8, 1, 2))
+    assert result.best_epoch == 4
+    assert result.best_ndcg == .9
+    assert [record.improved for record in result.history] == [False, False, False, True]
+    assert not result.stopped_early
+
+
+def test_initial_rank_ic_and_validation_policy_are_respected(trainer, batch):
+    class ICValidator(BaseValidator):
+        def evaluate(self, model):
+            return ValidationResult(.9, 1, 2, rank_ic=-.2, rank_ic_queries=1, selection_metric="rank_ic")
+
+    initial = ValidationResult(.4, 1, 2, rank_ic=-.1, rank_ic_queries=1, selection_metric="rank_ic")
+    result = trainer.fit(ListSource([batch]), ICValidator(), initial_validation=initial)
+    assert result.best_epoch == 0
+    assert result.best_rank_ic == -.1
+    assert result.best_ndcg == .4
+    with pytest.raises(ValueError, match="selection metric"):
+        trainer.fit(ListSource([batch]), ScriptedValidator([.8]), initial_validation=initial)
+    with pytest.raises(ValueError, match="top_k"):
+        trainer.fit(ListSource([batch]), ScriptedValidator([.8]),
+                    initial_validation=ValidationResult(.4, 1, 3))
+
+
 def test_missing_batch_never_applies_adamw_decay_or_advances_optimizer_state(trainer, batch):
     trainer.train_epoch([batch])
     before = deepcopy(trainer.model.state_dict())
@@ -222,7 +276,8 @@ def test_fit_stops_by_validation_score_and_restores_best_model_and_optimizer(tra
 def test_min_delta_does_not_reset_patience_for_tiny_improvements(trainer, batch):
     trainer.config = replace(trainer.config, min_delta=0.01)
     result = trainer.fit(ListSource([batch]), ScriptedValidator([0.5, 0.505, 0.509]))
-    assert result.best_epoch == 1
+    assert result.best_epoch == 3
+    assert result.best_ndcg == .509
     assert len(result.history) == 3
     assert result.stopped_early
 
