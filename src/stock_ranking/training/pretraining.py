@@ -58,8 +58,10 @@ class MaskedReconstruction(nn.Module):
         super().__init__()
         self.temporal = model.temporal_encoder
         self.cross = model.cross_sectional_encoder
-        self.temporal_decoder = nn.Linear(self.temporal.output_dim, model.config.temporal_features)
-        self.cross_decoder = nn.Linear(self.cross.output_dim, model.config.snapshot_features)
+        self.temporal_decoder = (nn.Linear(self.temporal.output_dim, model.config.temporal_features)
+                                 if self.temporal is not None else None)
+        self.cross_decoder = (nn.Linear(self.cross.output_dim, model.config.snapshot_features)
+                              if self.cross is not None else None)
 
     def forward(self, inputs, mask_ratio, generator):
         valid = inputs.valid_mask
@@ -71,16 +73,23 @@ class MaskedReconstruction(nn.Module):
                 selected[valid.nonzero()[0, 0], valid.nonzero()[0, 1], 0] = True
             return selected
 
-        temporal_target = inputs.temporal[:, :, -1, :]
-        temporal_mask = mask(temporal_target)
-        snapshot_mask = mask(inputs.snapshot)
-        corrupted = inputs.temporal.clone()
-        corrupted[:, :, -1, :] = temporal_target.masked_fill(temporal_mask, 0.)
-        temporal = self.temporal_decoder(self.temporal(corrupted, valid))
-        snapshot = self.cross_decoder(self.cross(inputs.snapshot.masked_fill(snapshot_mask, 0.), valid))
-        temporal_loss = F.huber_loss(temporal[temporal_mask], temporal_target[temporal_mask], reduction="sum")
-        snapshot_loss = F.huber_loss(snapshot[snapshot_mask], inputs.snapshot[snapshot_mask], reduction="sum")
-        return temporal_loss, temporal_mask.sum(), snapshot_loss, snapshot_mask.sum()
+        zero = inputs.snapshot.new_zeros(())
+        temporal_loss = snapshot_loss = zero
+        time_count = cross_count = zero
+        if self.temporal is not None:
+            temporal_target = inputs.temporal[:, :, -1, :]
+            temporal_mask = mask(temporal_target)
+            corrupted = inputs.temporal.clone()
+            corrupted[:, :, -1, :] = temporal_target.masked_fill(temporal_mask, 0.)
+            temporal = self.temporal_decoder(self.temporal(corrupted, valid))
+            temporal_loss = F.huber_loss(temporal[temporal_mask], temporal_target[temporal_mask], reduction="sum")
+            time_count = temporal_mask.sum()
+        if self.cross is not None:
+            snapshot_mask = mask(inputs.snapshot)
+            snapshot = self.cross_decoder(self.cross(inputs.snapshot.masked_fill(snapshot_mask, 0.), valid))
+            snapshot_loss = F.huber_loss(snapshot[snapshot_mask], inputs.snapshot[snapshot_mask], reduction="sum")
+            cross_count = snapshot_mask.sum()
+        return temporal_loss, time_count, snapshot_loss, cross_count
 
 
 def pretrain_encoders(model, train_dataset, config, *, seed, batch_size, device="cpu", on_epoch_end=None):
@@ -97,7 +106,9 @@ def pretrain_encoders(model, train_dataset, config, *, seed, batch_size, device=
     if dates.has_duplicates or not dates.is_monotonic_increasing:
         raise ValueError("Pretraining queries must be unique and chronological")
     model.to(device)
-    modules = (model.temporal_encoder, model.cross_sectional_encoder)
+    enabled = {name: module for name, module in (("gru", model.temporal_encoder),
+                                                ("transformer", model.cross_sectional_encoder)) if module is not None}
+    modules = tuple(enabled.values())
     before = [_encoder_hash(module) for module in modules]
     reconstructor = MaskedReconstruction(model).to(device)
     optimizer = torch.optim.AdamW(reconstructor.parameters(), lr=config.learning_rate, weight_decay=config.weight_decay)
@@ -119,7 +130,9 @@ def pretrain_encoders(model, train_dataset, config, *, seed, batch_size, device=
                 if training:
                     optimizer.zero_grad(set_to_none=True)
                 time_sum, time_count, cross_sum, cross_count = reconstructor(inputs, config.mask_ratio, generator)
-                loss = .5*(time_sum/time_count+cross_sum/cross_count)
+                active = ([time_sum/time_count] if reconstructor.temporal is not None else [])
+                active += ([cross_sum/cross_count] if reconstructor.cross is not None else [])
+                loss = sum(active)/len(active)
                 if not torch.isfinite(loss):
                     raise FloatingPointError("Pretraining loss is not finite")
                 if training:
@@ -128,8 +141,10 @@ def pretrain_encoders(model, train_dataset, config, *, seed, batch_size, device=
                     optimizer.step()
                 for index, value in enumerate((time_sum, time_count, cross_sum, cross_count)):
                     sums[index] += value.detach().item()
-        return {"temporal_loss": sums[0]/sums[1], "snapshot_loss": sums[2]/sums[3],
-                "loss": .5*(sums[0]/sums[1]+sums[2]/sums[3])}
+        time_mean = sums[0]/sums[1] if sums[1] else None
+        cross_mean = sums[2]/sums[3] if sums[3] else None
+        active = [value for value in (time_mean, cross_mean) if value is not None]
+        return {"temporal_loss": time_mean, "snapshot_loss": cross_mean, "loss": sum(active)/len(active)}
 
     for epoch in range(1, config.max_epochs+1):
         started = time.monotonic()
@@ -162,5 +177,7 @@ def pretrain_encoders(model, train_dataset, config, *, seed, batch_size, device=
         "best_epoch": best_epoch, "best_reconstruction_loss": best_loss,
         "epochs_completed": len(history), "stopped_early": len(history) < config.max_epochs,
         "encoder_hashes_before": before, "encoder_hashes_after": after,
-        "both_encoders_changed": all(a != b for a, b in zip(before, after)),
+        "enabled_encoders": list(enabled),
+        "all_enabled_encoders_changed": all(a != b for a, b in zip(before, after)),
+        "both_encoders_changed": len(modules) == 2 and all(a != b for a, b in zip(before, after)),
     }

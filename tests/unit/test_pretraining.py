@@ -14,12 +14,12 @@ from stock_ranking.training import Trainer, TrainingConfig
 from stock_ranking.training.pretraining import MaskedReconstruction, PretrainingConfig, pretrain_encoders
 
 
-def small_model():
+def small_model(branch_mode="parallel"):
     return MultitaskRankingModel(ModelConfig(
         temporal_features=2, snapshot_features=3, temporal_hidden_size=8,
         temporal_num_layers=2, cross_hidden_size=8, cross_num_layers=2,
         attention_heads=2, feedforward_size=16, fusion_hidden_size=8, dropout=0.,
-    ))
+    ), branch_mode=branch_mode)
 
 
 def dataset():
@@ -106,3 +106,12 @@ def test_invalid_pretraining_policy_is_rejected(kwargs):
 def test_invalid_encoder_learning_rate_is_rejected(rate):
     with pytest.raises(ValueError):
         TrainingConfig(encoder_learning_rate=rate)
+
+
+@pytest.mark.parametrize("branch", ["gru", "transformer"])
+def test_pretraining_only_optimizes_the_enabled_branch(branch):
+    report = pretrain_encoders(small_model(branch), dataset(), PretrainingConfig(max_epochs=1),
+                              seed=3, batch_size=8)
+    assert report["enabled_encoders"] == [branch]
+    assert report["all_enabled_encoders_changed"]
+    assert len(report["encoder_hashes_after"]) == 1

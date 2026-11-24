@@ -9,10 +9,13 @@ import pytest
 
 from stock_ranking.data import DateSplit, RankingDataConfig, US_47_FEATURES, prepare_ranking_data
 from stock_ranking.training.experiment import run_experiment
+from stock_ranking.training import load_checkpoint
+import torch
 
 
 @pytest.mark.parametrize("pretraining", [False, True])
-def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_path, monkeypatch, pretraining):
+@pytest.mark.parametrize("branch_mode", ["parallel", "gru", "transformer"])
+def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_path, monkeypatch, pretraining, branch_mode):
     dates = pd.bdate_range("2022-01-03", periods=35)
     frames = []
     for i, ticker in enumerate(("A", "B", "C")):
@@ -51,13 +54,13 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
     data_path.write_text("{}")
     commits = []
     output = tmp_path / "run"
-    summary = run_experiment(path, output, max_epochs=1, persist=lambda: commits.append(True))
+    summary = run_experiment(path, output, max_epochs=1, persist=lambda: commits.append(True), branch_mode=branch_mode)
     assert summary["epochs_completed"] == summary["best_epoch"] == 1
     assert summary["checkpoint_reload_verified"]
     assert summary["test_evaluated"] is False
     assert len(commits) == (5 if pretraining else 2)
     if pretraining:
-        assert summary["pretraining"]["both_encoders_changed"]
+        assert summary["pretraining"]["all_enabled_encoders_changed"]
         assert (output / "backbone_pretrained.pt").is_file()
         assert summary["pretraining"]["internal_validation_last_date"] < str(dates[20].date())
     assert (output / "best.pt").is_file()
@@ -67,3 +70,14 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
     predictions = pd.read_csv(output / "validation_predictions.csv")
     assert len(predictions) == len(data.datasets["validation"])*3
     assert predictions.signal_date.nunique() == len(data.datasets["validation"])
+    if pretraining:
+        source = load_checkpoint(output / "backbone_pretrained.pt").model
+        for head_mode in ("return", "volatility", "ltr"):
+            reused_output = tmp_path / head_mode
+            reused = run_experiment(path, reused_output, max_epochs=1, branch_mode=branch_mode,
+                                     head_mode=head_mode, initialize_from=output / "backbone_pretrained.pt")
+            assert "reused_checkpoint" in reused["pretraining"]
+            assert not (reused_output / "pretraining_history.jsonl").exists()
+            initialized = load_checkpoint(reused_output / "backbone_pretrained.pt").model
+            for name, value in initialized.state_dict().items():
+                torch.testing.assert_close(value, source.state_dict()[name], rtol=0, atol=0)

@@ -41,7 +41,8 @@ class Trainer:
         # Construct after moving the model, so optimizer references match its device.
         parameters = self.model.parameters()
         if config.encoder_learning_rate is not None:
-            encoders = list(self.model.temporal_encoder.parameters()) + list(self.model.cross_sectional_encoder.parameters())
+            encoders = [p for module in (self.model.temporal_encoder, self.model.cross_sectional_encoder)
+                        if module is not None for p in module.parameters()]
             encoder_ids = {id(parameter) for parameter in encoders}
             parameters = [
                 {"params": encoders, "lr": config.encoder_learning_rate, "name": "encoders"},

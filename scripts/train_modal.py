@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import shutil
 import uuid
 
 import modal
@@ -88,6 +89,31 @@ def train_window(sweep_id: str, job: dict, signal_dates: dict, epochs: int,
     return {"name": name, "summary": summary, "files": sorted(files)}
 
 
+@app.function(gpu="T4", cpu=2, memory=4096, timeout=1200, max_containers=3, volumes={str(RUNS): volume})
+def train_ablation(group_id: str, job: dict, signal_dates: dict, epochs: int,
+                    source_revision: str, source_hashes: dict):
+    _verify_sources(source_hashes)
+    import torch
+    from stock_ranking.training.experiment import run_experiment
+
+    torch.set_num_threads(2)
+    volume.reload()
+    name = f"{job['branch_mode']}_{job['head_mode']}"
+    path = RUNS / group_id / name
+    initialize_from = RUNS / job["initialize_from"] if job.get("initialize_from") else None
+    print(f"Starting ablation {name}", flush=True)
+    try:
+        summary = run_experiment(REMOTE / EXPERIMENTS["pretrain"], path, device="cuda",
+                                 source_revision=source_revision, max_epochs=epochs, persist=volume.commit,
+                                 dataset_overrides={"horizon": job["horizon"], "lookback": job["lookback"]},
+                                 signal_dates=signal_dates, branch_mode=job["branch_mode"],
+                                 head_mode=job["head_mode"], initialize_from=initialize_from)
+    finally:
+        volume.commit()
+    return {"name": name, "summary": summary,
+            "files": sorted(str(p.relative_to(path)) for p in path.rglob("*") if p.is_file())}
+
+
 def _download(remote_prefix, filenames, destination):
     destination.mkdir(parents=True, exist_ok=False)
     for filename in filenames:
@@ -102,7 +128,8 @@ def _download(remote_prefix, filenames, destination):
 
 
 @app.local_entrypoint()
-def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "pilot", sweep: bool = False):
+def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "pilot", sweep: bool = False,
+          ablation_from: str = ""):
     if not 1 <= epochs <= 50:
         raise ValueError("epochs must be between 1 and 50")
     if variant not in EXPERIMENTS:
@@ -116,6 +143,45 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
     destination = Path(output_dir)
     if not destination.is_absolute():
         destination = ROOT / destination
+    if ablation_from:
+        source_dir = Path(ablation_from).resolve()
+        selection = json.loads((source_dir / "selection.json").read_text())
+        window_plan = json.loads((source_dir / "sweep_plan.json").read_text())
+        group_id = "us47-ablations-"+suffix
+        destination /= group_id
+        destination.mkdir(parents=True, exist_ok=False)
+        horizon, lookback = selection["horizon"], selection["lookback"]
+        winner = selection["selected_trial"]
+        shutil.copytree(source_dir / winner, destination / "parallel_all")
+        base = json.loads((destination / "parallel_all/summary.json").read_text())
+        summaries = [{**base, "branch_mode": "parallel", "head_mode": "all", "ranking_mode": "fusion"}]
+        plan = {"source_sweep": source_dir.name, "selected_window": selection,
+                "signal_dates": window_plan["signal_dates"], "seed": 42, "max_epochs": epochs,
+                "branch_modes": ["parallel", "gru", "transformer"],
+                "head_modes": ["all", "return", "volatility", "ltr"],
+                "test_evaluated": False,
+                "policies": {"all": "q/LTR rank fusion at w=0.5", "return": "higher predicted return first",
+                             "volatility": "lower predicted volatility first", "ltr": "higher LTR score first"}}
+        (destination / "ablation_plan.json").write_text(json.dumps(plan, indent=2)+"\n")
+        sources = {"parallel": f"{source_dir.name}/{winner}/backbone_pretrained.pt"}
+
+        def run_stage(jobs):
+            arguments = [(group_id, job, plan["signal_dates"], epochs, revision, source_hashes) for job in jobs]
+            for result in train_ablation.starmap(arguments, order_outputs=False):
+                _download(f"{group_id}/{result['name']}", result["files"], destination / result["name"])
+                summaries.append(result["summary"])
+                (destination / "ablation_results.json").write_text(json.dumps(summaries, indent=2)+"\n")
+                print(f"Downloaded {len(summaries)}/12: {result['name']} "
+                      f"NDCG={result['summary']['best_validation_ndcg']:.6f}", flush=True)
+
+        run_stage([{"branch_mode": branch, "head_mode": "all", "horizon": horizon, "lookback": lookback}
+                   for branch in ("gru", "transformer")])
+        sources.update({branch: f"{group_id}/{branch}_all/backbone_pretrained.pt" for branch in ("gru", "transformer")})
+        run_stage([{"branch_mode": branch, "head_mode": head, "horizon": horizon, "lookback": lookback,
+                    "initialize_from": sources[branch]}
+                   for branch in plan["branch_modes"] for head in ("return", "volatility", "ltr")])
+        print("Downloaded all ablation checkpoints and artifacts to", destination)
+        return
     if sweep:
         sys.path.insert(0, str(ROOT / "src"))
         from stock_ranking.training.sweep import plan_window_sweep

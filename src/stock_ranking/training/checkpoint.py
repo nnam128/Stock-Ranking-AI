@@ -25,7 +25,7 @@ def _require_fields(value: object, name: str, schema: type) -> dict:
 def save_checkpoint(
     model: MultitaskRankingModel, path: str | Path, *,
     target_transforms: TargetTransforms, inference_config: InferenceConfig,
-    manifest: InferenceManifest,
+    manifest: InferenceManifest, ranking_mode: str = "fusion",
 ) -> None:
     """Save the model selected after training and everything needed for prepared-input prediction.
 
@@ -34,15 +34,22 @@ def save_checkpoint(
     not included, so this does not provide exact training resumption.
     """
     # Constructor checks agreement between model dimensions, policy and manifest.
-    Predictor(model, PredictionPostprocessor(target_transforms, inference_config), manifest)
-    torch.save({
+    Predictor(model, PredictionPostprocessor(target_transforms, inference_config, ranking_mode=ranking_mode), manifest)
+    payload = {
         "format_version": _FORMAT_VERSION,
         "model_config": asdict(model.config),
         "state_dict": model.state_dict(),
         "target_transforms": asdict(target_transforms),
         "inference_config": asdict(inference_config),
         "manifest": asdict(manifest),
-    }, path)
+    }
+    # Optional policy fields extend the single format; existing checkpoints keep
+    # their exact schema and load as the original parallel/fusion architecture.
+    if model.branch_mode != "parallel":
+        payload["branch_mode"] = model.branch_mode
+    if ranking_mode != "fusion":
+        payload["ranking_mode"] = ranking_mode
+    torch.save(payload, path)
 
 
 def load_checkpoint(
@@ -54,7 +61,8 @@ def load_checkpoint(
         "format_version", "model_config", "state_dict",
         "target_transforms", "inference_config", "manifest",
     }
-    if not isinstance(payload, dict) or set(payload) != required:
+    optional = {"branch_mode", "ranking_mode"}
+    if not isinstance(payload, dict) or not required <= set(payload) or set(payload)-required-optional:
         raise ValueError("checkpoint has missing or unexpected fields")
     version = payload["format_version"]
     if type(version) is not int or version != _FORMAT_VERSION:
@@ -69,6 +77,7 @@ def load_checkpoint(
     manifest = InferenceManifest(**manifest_fields)
     if not isinstance(payload["state_dict"], dict):
         raise ValueError("checkpoint state_dict must be a dictionary")
-    model = MultitaskRankingModel(config)
+    model = MultitaskRankingModel(config, branch_mode=payload.get("branch_mode", "parallel"))
     model.load_state_dict(payload["state_dict"], strict=True, assign=True)
-    return Predictor(model.eval(), PredictionPostprocessor(transforms, inference_config), manifest)
+    return Predictor(model.eval(), PredictionPostprocessor(transforms, inference_config,
+                                                           ranking_mode=payload.get("ranking_mode", "fusion")), manifest)

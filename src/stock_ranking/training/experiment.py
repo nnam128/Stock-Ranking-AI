@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import torch
 
-from stock_ranking.data import load_ranking_data
+from stock_ranking.data import InputTransforms, load_ranking_data
 from stock_ranking.inference import InferenceManifest, PredictionPostprocessor
 from stock_ranking.losses import LossConfig, MultitaskLoss
 from stock_ranking.models import ModelInputs, MultitaskRankingModel
@@ -25,7 +25,8 @@ from .validation import FinalRankingValidator
 
 
 def run_experiment(config_path, output_dir, *, device="cpu", source_revision=None,
-                   max_epochs=None, persist=None, dataset_overrides=None, signal_dates=None):
+                   max_epochs=None, persist=None, dataset_overrides=None, signal_dates=None,
+                   branch_mode="parallel", head_mode="all", initialize_from=None):
     """Do not evaluate test/reserve; persist() can commit a remote Volume."""
     config_path = Path(config_path).resolve()
     root = next(p for p in config_path.parents if (p / "pyproject.toml").is_file())
@@ -49,14 +50,28 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     if not len(data.datasets["validation"]):
         raise ValueError("Validation must contain usable queries")
     data.save_artifacts(output / "data")
-    model = MultitaskRankingModel(data.model_config(**config["model"]))
-    loss_config = LossConfig(top_k=data.config.top_k, **config["loss"])
+    model_options = dict(config["model"])
+    loss_options = dict(config["loss"])
+    if head_mode not in ("all", "return", "volatility", "ltr"):
+        raise ValueError("Unknown head ablation")
+    if head_mode != "all":
+        name = {"return": "return", "volatility": "log_volatility", "ltr": "ranking"}[head_mode]
+        names = model_options.get("head_names", ["return", "log_volatility", "ranking"])
+        rows = model_options.get("head_hidden_sizes", [[32], [32], [32]])
+        model_options["head_names"] = [name]
+        model_options["head_hidden_sizes"] = [rows[list(names).index(name)]]
+        loss_options.update(return_weight=float(head_mode == "return"),
+                            log_volatility_weight=float(head_mode == "volatility"),
+                            ranking_weight=float(head_mode == "ltr"))
+    ranking_mode = "fusion" if head_mode == "all" else head_mode
+    model = MultitaskRankingModel(data.model_config(**model_options), branch_mode=branch_mode)
+    loss_config = LossConfig(top_k=data.config.top_k, **loss_options)
     training_values = dict(config["training"])
     if max_epochs is not None:
         training_values["max_epochs"] = max_epochs
     training_config = TrainingConfig(**training_values)
     trainer = Trainer(model, MultitaskLoss(loss_config), training_config, device=device)
-    processor = PredictionPostprocessor(data.target_transforms, data.inference_config)
+    processor = PredictionPostprocessor(data.target_transforms, data.inference_config, ranking_mode=ranking_mode)
     validator = FinalRankingValidator(data.validation_source(), processor)
     dataset_version = hashlib.sha256(json.dumps(data.provenance, sort_keys=True).encode()).hexdigest()
     manifest = InferenceManifest(output.name, dataset_version, "fold-0", data.config.horizon,
@@ -68,6 +83,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         source_hash.update(str(path.relative_to(root)).encode()+b"\0"+path.read_bytes())
     resolved = {
         "name": config["name"], "seed": seed, "source_revision": source_revision,
+        "branch_mode": branch_mode, "head_mode": head_mode, "ranking_mode": ranking_mode,
         "source_sha256": source_hash.hexdigest(),
         "model": asdict(model.config), "loss": asdict(loss_config),
         "dataset": asdict(data.config),
@@ -78,11 +94,30 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "test_evaluated": False,
     }
     pretraining_config = PretrainingConfig(**config["pretraining"]) if "pretraining" in config else None
-    if pretraining_config is not None:
-        resolved["pretraining"] = asdict(pretraining_config)
-    (output / "experiment.json").write_text(json.dumps(resolved, indent=2)+"\n")
     pretraining_summary = None
     if pretraining_config is not None:
+        resolved["pretraining"] = asdict(pretraining_config)
+    if initialize_from is not None:
+        source_path = Path(initialize_from)
+        source = load_checkpoint(source_path, map_location=device)
+        if source.model.branch_mode != branch_mode or source.manifest.feature_schema != data.feature_schema:
+            raise ValueError("Pretrained branch architecture and feature schema must match")
+        source_inputs = InputTransforms.from_dict(json.loads((source_path.parent / "data/input_transforms.json").read_text()))
+        if source_inputs != data.input_transforms or source.postprocessor.transforms != data.target_transforms:
+            raise ValueError("Pretrained fold transforms must match the ablation fold")
+        for attr in ("temporal_encoder", "cross_sectional_encoder", "fusion"):
+            destination_module = getattr(model, attr)
+            if destination_module is not None:
+                destination_module.load_state_dict(getattr(source.model, attr).state_dict(), strict=True)
+        for name, head in model.heads.items():
+            head.load_state_dict(source.model.heads[name].state_dict(), strict=True)
+        pretraining_summary = json.loads((source_path.parent / "pretraining_summary.json").read_text())
+        pretraining_summary = {**pretraining_summary, "reused_checkpoint": str(source_path),
+                               "source_checkpoint_sha256": hashlib.sha256(source_path.read_bytes()).hexdigest()}
+        resolved["initialization"] = pretraining_summary["source_checkpoint_sha256"]
+        del source
+    (output / "experiment.json").write_text(json.dumps(resolved, indent=2)+"\n")
+    if pretraining_config is not None and initialize_from is None:
         def save_pretraining_epoch(record):
             with (output / "pretraining_history.jsonl").open("a") as stream:
                 stream.write(json.dumps(record)+"\n")
@@ -96,17 +131,19 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
             model, data.datasets["train"], pretraining_config, seed=seed,
             batch_size=data.config.batch_size, device=device, on_epoch_end=save_pretraining_epoch,
         )
+    if pretraining_summary is not None:
         (output / "pretraining_summary.json").write_text(json.dumps(pretraining_summary, indent=2)+"\n")
         save_checkpoint(model, output / "backbone_pretrained.pt", target_transforms=data.target_transforms,
                         inference_config=data.inference_config,
                         manifest=InferenceManifest(output.name+"-pretrained", dataset_version, "fold-0",
-                                                   data.config.horizon, data.feature_schema))
+                                                   data.config.horizon, data.feature_schema), ranking_mode=ranking_mode)
         if persist is not None:
             persist()
         # Fine-tuning dropout/shuffle uses a fixed seed independent of SSL duration.
         torch.manual_seed(seed)
         if torch.cuda.is_available():
             torch.cuda.manual_seed_all(seed)
+    (output / "experiment.json").write_text(json.dumps(resolved, indent=2)+"\n")
     with torch.inference_mode():
         initial = validator.evaluate(model.eval())
     print(f"Initial validation NDCG@{initial.top_k}: {initial.final_ndcg:.6f}", flush=True)
@@ -120,7 +157,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
             stream.write(json.dumps(payload)+"\n")
         if record.improved:
             save_checkpoint(model, output / "best.pt", target_transforms=data.target_transforms,
-                            inference_config=data.inference_config, manifest=manifest)
+                            inference_config=data.inference_config, manifest=manifest, ranking_mode=ranking_mode)
         print(f"Epoch {record.epoch}: loss={record.training.total_loss:.6f} "
               f"val_ndcg@{record.validation.top_k}={record.validation.final_ndcg:.6f} "
               f"best={record.improved} seconds={payload['seconds']:.1f}", flush=True)
@@ -149,6 +186,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     summary = {
         "run_id": output.name, "epochs_completed": len(result.history),
         "horizon": data.config.horizon, "lookback": data.config.lookback,
+        "branch_mode": branch_mode, "head_mode": head_mode, "ranking_mode": ranking_mode,
         "best_epoch": result.best_epoch, "best_validation_ndcg": result.best_ndcg,
         "initial_validation_ndcg": initial.final_ndcg,
         "top_k": data.config.top_k, "stopped_early": result.stopped_early,
