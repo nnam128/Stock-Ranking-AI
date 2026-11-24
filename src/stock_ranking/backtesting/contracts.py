@@ -22,6 +22,7 @@ class BacktestConfig:
     risk_lookback: int = 60
     max_position_weight: float = 1.0
     covariance_shrinkage: float = 0.5
+    rank_weight_decay: float = .75
 
     def __post_init__(self):
         for name in ("top_k", "holding_period", "rebalance_every", "sessions_per_year"):
@@ -43,11 +44,11 @@ class BacktestConfig:
             raise ValueError("terminal_policy must be liquidate or complete_horizon")
         if self.rank_buffer is not None and (type(self.rank_buffer) is not int or self.rank_buffer < self.top_k):
             raise ValueError("rank_buffer must be an integer >= top_k")
-        if self.weighting not in ("equal", "inverse_volatility", "minimum_variance"):
+        if self.weighting not in ("equal", "inverse_volatility", "minimum_variance", "rank"):
             raise ValueError("Unknown portfolio weighting")
         if type(self.risk_lookback) is not int or self.risk_lookback < 2:
             raise ValueError("risk_lookback must be an integer >= 2")
-        for name in ("max_position_weight", "covariance_shrinkage"):
+        for name in ("max_position_weight", "covariance_shrinkage", "rank_weight_decay"):
             value = getattr(self, name)
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 raise ValueError(f"{name} must be finite and numeric")
@@ -55,6 +56,8 @@ class BacktestConfig:
             raise ValueError("Weight cap must be in (0,1] and shrinkage in [0,1]")
         if self.weighting != "equal" and self.max_position_weight*self.top_k < 1-1e-12:
             raise ValueError("Position cap cannot fund a fully invested Top-K portfolio")
+        if not 0 < self.rank_weight_decay <= 1:
+            raise ValueError("rank_weight_decay must be in (0,1]")
 
 
 @dataclass

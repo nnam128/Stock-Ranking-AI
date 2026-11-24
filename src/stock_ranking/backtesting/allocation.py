@@ -50,6 +50,9 @@ def allocation_weights(history, chosen, config):
     equal = {ticker: 1/config.top_k for ticker in chosen}
     if config.weighting == "equal":
         return equal, "equal", 0
+    if config.weighting == "rank":
+        weights = _capped_proportions(config.rank_weight_decay**np.arange(len(chosen)), config.max_position_weight)
+        return dict(zip(chosen, weights)), "rank", 0
     returns = history.loc[:, list(chosen)].tail(config.risk_lookback+1).pct_change(fill_method=None).iloc[1:].dropna()
     if len(returns) < config.risk_lookback:
         return equal, "equal_fallback_insufficient_history", len(returns)

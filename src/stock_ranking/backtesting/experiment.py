@@ -96,7 +96,7 @@ def backtest_checkpoints(checkpoints, config, *, data_config, output_dir, split=
                 coverage.append({"signal_date": query.signal_date, "status": query.status,
                                  "candidates": query.eligible_count})
         risk_prices = None
-        if config.weighting != "equal":
+        if config.weighting in ("inverse_volatility", "minimum_variance"):
             history_dates = all_dates[all_dates <= dates[-1]]
             history_rows = raw_prices.loc[raw_prices.date_id.isin(history_dates) & raw_prices.ticker_id.isin(data.config.tickers)]
             risk_prices = adjusted_open_prices(history_rows, history_dates, data.config.tickers)

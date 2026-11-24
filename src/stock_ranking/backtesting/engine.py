@@ -95,7 +95,8 @@ def run_backtest(prices: pd.DataFrame, rankings: dict, config: BacktestConfig, *
             elif config.terminal_policy == "complete_horizon" and i+config.holding_period >= len(dates):
                 events.append({"date": date, "signal_date": signal_date, "reason": "incomplete_holding_horizon"})
             else:
-                chosen = select_tickers(signals[signal_date], released, config.top_k, config.rank_buffer)
+                selected = select_tickers(signals[signal_date], released, config.top_k, config.rank_buffer)
+                chosen = tuple(ticker for ticker in signals[signal_date] if ticker in selected)
                 exit_position = min(i+config.holding_period, len(dates)-1)
                 eligible = True
         weights, allocation_policy, observations = {}, "no_entry", 0

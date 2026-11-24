@@ -68,6 +68,29 @@ def test_future_price_changes_do_not_change_past_risk_weights_or_trades():
         assert sum(json.loads(cohort.target_weights).values()) == pytest.approx(1.)
 
 
+def test_rank_weighting_is_capped_and_does_not_require_or_read_price_history():
+    cfg = BacktestConfig(top_k=5, weighting="rank", max_position_weight=.3, rank_weight_decay=.75)
+    weights, policy, observations = allocation_weights(None, tuple("ABCDE"), cfg)
+    values = list(weights.values())
+    assert policy == "rank" and observations == 0
+    assert sum(values) == pytest.approx(1.) and max(values) <= .3
+    assert all(left >= right for left, right in zip(values[:-1], values[1:]))
+    equal, _, _ = allocation_weights(None, tuple("ABCDE"), replace(cfg, rank_weight_decay=1.))
+    assert list(equal.values()) == pytest.approx([.2]*5)
+
+
+def test_rank_weights_follow_signal_rank_after_buffer_retention():
+    dates = pd.bdate_range("2023-01-03", periods=5)
+    prices = pd.DataFrame(100., index=dates, columns=list("ABCD"))
+    signals = {dates[0]: list("ABCD"), dates[1]: list("CDAB"), dates[2]: list("CDAB")}
+    cfg = BacktestConfig(top_k=2, holding_period=1, rebalance_every=1, rank_buffer=3,
+                         weighting="rank", rank_weight_decay=.5, max_position_weight=.75)
+    result = run_backtest(prices, signals, cfg)
+    second = json.loads(result.cohorts.iloc[1].target_weights)
+    assert set(second) == {"A", "C"}
+    assert second["C"] > second["A"]  # Retained rank-3 A must not receive more than new rank-1 C.
+
+
 @pytest.mark.parametrize("options", [{"rank_buffer": 4}, {"weighting": "unknown"},
     {"risk_lookback": 1}, {"covariance_shrinkage": 2},
     {"weighting": "inverse_volatility", "max_position_weight": .1}])

@@ -123,7 +123,7 @@ def search(config_path, output):
         scores_cache, metrics_cache = {}, {}
         for job in plan["strategies"]:
             name = job["name"]
-            cfg = replace(base, rebalance_every=job["rebalance_every"])
+            cfg = replace(base, rebalance_every=job["rebalance_every"], **job.get("portfolio_overrides", {}))
             if job["signal"] is None:
                 cfg = replace(cfg, top_k=len(prices.columns))
                 rankings = {date: list(prices.columns) for date in dates}
@@ -197,7 +197,7 @@ def search(config_path, output):
         for filename in ("summary.json", "experiment.json"):
             shutil.copy2(checkpoint.parent / filename, destination / filename)
         members[role] = {"checkpoint": f"models/{role}/best.pt", "sha256": sha(destination / "best.pt")}
-    portfolio = replace(base, rebalance_every=best_job["rebalance_every"])
+    portfolio = replace(base, rebalance_every=best_job["rebalance_every"], **best_job.get("portfolio_overrides", {}))
     payload = {"kind": "return_portfolio_strategy", "name": best_name, "signal": asdict(signal), "portfolio": asdict(portfolio),
                "members": members, "scope": "Highest 2023 validation return in this fixed search; inspect 2022 and phase checks; not a new holdout result",
                "results": table.loc[table.strategy.eq(best_name)].to_dict("records"), "test_evaluated": False}
