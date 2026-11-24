@@ -32,6 +32,8 @@ class TrainingConfig:
     weight_decay: float = 1e-4
     max_grad_norm: float = 1.0
     encoder_learning_rate: float | None = None
+    encoder_warmup_epochs: int = 0
+    freeze_encoders: bool = False
 
     def __post_init__(self) -> None:
         _positive_integer("max_epochs", self.max_epochs)
@@ -42,6 +44,12 @@ class TrainingConfig:
             _finite_number(name, getattr(self, name), positive=True)
         if self.encoder_learning_rate is not None:
             _finite_number("encoder_learning_rate", self.encoder_learning_rate, positive=True)
+        if type(self.encoder_warmup_epochs) is not int or not 0 <= self.encoder_warmup_epochs <= self.max_epochs:
+            raise ValueError("encoder_warmup_epochs must be an integer between zero and max_epochs")
+        if type(self.freeze_encoders) is not bool:
+            raise ValueError("freeze_encoders must be boolean")
+        if self.freeze_encoders and self.encoder_warmup_epochs:
+            raise ValueError("Choose permanent freezing or encoder warmup")
 
 
 @dataclass(frozen=True)

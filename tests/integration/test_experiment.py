@@ -1,6 +1,7 @@
 """Exercise the experiment artifacts with the real data/trainer/checkpoint APIs."""
 
 from pathlib import Path
+from dataclasses import replace
 import json
 
 import numpy as np
@@ -35,7 +36,9 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
                 DateSplit("validation", str(dates[20].date()), str(dates[-1].date()))),
     )
     data = prepare_ranking_data(features, features, dates, config)
-    monkeypatch.setattr("stock_ranking.training.experiment.load_ranking_data", lambda path: data)
+    def load_data(path, *, dataset_overrides=None, signal_dates=None):
+        return replace(data, config=replace(data.config, **(dataset_overrides or {})))
+    monkeypatch.setattr("stock_ranking.training.experiment.load_ranking_data", load_data)
     # Keep a tiny model but use the repository's actual experiment configuration.
     repository = Path(__file__).resolve().parents[2]
     payload = json.loads((repository / "configs/experiments/us47_modal_pilot.json").read_text())
@@ -96,3 +99,17 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
             initialized = load_checkpoint(reused_output / "backbone_pretrained.pt").model
             for name, value in initialized.state_dict().items():
                 torch.testing.assert_close(value, source.state_dict()[name], rtol=0, atol=0)
+        independent_output = tmp_path / "new_heads"
+        run_experiment(path, independent_output, max_epochs=1, branch_mode=branch_mode, head_mode="return",
+                       initialize_from=output / "backbone_pretrained.pt", initialization_scope="encoders",
+                       seed_override=7, training_overrides={"freeze_encoders": True}, selection_metric_override="ndcg")
+        initialized = load_checkpoint(independent_output / "backbone_pretrained.pt").model
+        trained = load_checkpoint(independent_output / "best_finetuned.pt").model
+        for name, value in initialized.state_dict().items():
+            if name.startswith(("temporal_encoder.", "cross_sectional_encoder.")):
+                torch.testing.assert_close(value, source.state_dict()[name], rtol=0, atol=0)
+                torch.testing.assert_close(trained.state_dict()[name], value, rtol=0, atol=0)
+        assert any(not torch.equal(value, source.state_dict()[name])
+                   for name, value in initialized.state_dict().items() if name.startswith("heads."))
+        resolved = json.loads((independent_output / "experiment.json").read_text())
+        assert resolved["seed"] == resolved["dataset"]["seed"] == 7

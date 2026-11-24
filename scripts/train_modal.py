@@ -22,6 +22,7 @@ EXPERIMENTS = {
     "pretrain": "configs/experiments/us47_modal_pretrain.json",
 }
 SWEEP_CONFIG = "configs/experiments/us47_window_sweep.json"
+IMPROVEMENT_CONFIG = "configs/experiments/us47_improvement_search.json"
 volume = modal.Volume.from_name("stock-ranking-training-runs", create_if_missing=True)
 image = (
     modal.Image.debian_slim(python_version="3.11")
@@ -33,7 +34,7 @@ image = (
     .add_local_file(ROOT / "pyproject.toml", str(REMOTE / "pyproject.toml"))
 )
 for relative in (
-    *EXPERIMENTS.values(), SWEEP_CONFIG, "configs/data/us_47_h5.json",
+    *EXPERIMENTS.values(), SWEEP_CONFIG, IMPROVEMENT_CONFIG, "configs/data/us_47_h5.json",
     "data/processed/features/US_features.parquet",
     "data/processed/features/feature_manifest.json", "data/interim/US_cleaned.parquet",
 ):
@@ -116,10 +117,14 @@ def train_ablation(group_id: str, job: dict, signal_dates: dict, epochs: int,
     try:
         summary = run_experiment(REMOTE / EXPERIMENTS["pretrain"], path, device="cuda",
                                  source_revision=source_revision, max_epochs=epochs, persist=volume.commit,
-                                 dataset_overrides={"horizon": job["horizon"], "lookback": job["lookback"]},
+                                 dataset_overrides={"horizon": job["horizon"], "lookback": job["lookback"],
+                                                    **job.get("dataset_overrides", {})},
                                  signal_dates=signal_dates, branch_mode=job["branch_mode"],
                                  head_mode=job["head_mode"], initialize_from=initialize_from,
-                                 training_overrides=job.get("training_overrides"))
+                                 training_overrides=job.get("training_overrides"),
+                                 **{key: job[key] for key in ("model_overrides", "loss_overrides", "ranking_mode_override",
+                                     "selection_metric_override", "seed_override", "initialization_scope", "use_pretraining")
+                                    if key in job})
     finally:
         volume.commit()
     files = _bundle(path)
@@ -156,22 +161,57 @@ def _download(remote_prefix, filenames, destination, archive_name=None):
 
 @app.local_entrypoint()
 def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "pilot", sweep: bool = False,
-          ablation_from: str = "", reuse_sweep: str = "", finetune_from: str = ""):
+          ablation_from: str = "", reuse_sweep: str = "", finetune_from: str = "",
+          improve_from: str = "", replicate_from: str = ""):
     if not 1 <= epochs <= 50:
         raise ValueError("epochs must be between 1 and 50")
     if variant not in EXPERIMENTS:
         raise ValueError(f"variant must be one of {tuple(EXPERIMENTS)}")
-    if sum((bool(sweep), bool(ablation_from), bool(finetune_from))) > 1:
+    if sum((bool(sweep), bool(ablation_from), bool(finetune_from), bool(improve_from), bool(replicate_from))) > 1:
         raise ValueError("Choose one experiment group")
     suffix = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:6]
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     source_hashes = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
                      for p in (ROOT / "src/stock_ranking").rglob("*.py")}
-    for relative in (*EXPERIMENTS.values(), SWEEP_CONFIG, "configs/data/us_47_h5.json"):
+    for relative in (*EXPERIMENTS.values(), SWEEP_CONFIG, IMPROVEMENT_CONFIG, "configs/data/us_47_h5.json"):
         source_hashes[relative] = hashlib.sha256((ROOT / relative).read_bytes()).hexdigest()
     destination = Path(output_dir)
     if not destination.is_absolute():
         destination = ROOT / destination
+    if improve_from or replicate_from:
+        sys.path.insert(0, str(ROOT / "src"))
+        from stock_ranking.training.improvement import improvement_jobs, replication_jobs
+
+        search = json.loads((ROOT / IMPROVEMENT_CONFIG).read_text())
+        if improve_from:
+            source_dir = Path(improve_from).resolve()
+            selection = json.loads((source_dir / "selection.json").read_text())
+            signal_dates = json.loads((source_dir / "sweep_plan.json").read_text())["signal_dates"]
+            jobs = improvement_jobs(ROOT / IMPROVEMENT_CONFIG, source_sweep=source_dir.name, selected_window=selection)
+            plan = {"stage": "screening", "source_sweep": source_dir.name, "selected_window": selection,
+                    "signal_dates": signal_dates, "jobs": jobs}
+        else:
+            source_dir = Path(replicate_from).resolve()
+            parent = json.loads((source_dir / "improvement_plan.json").read_text())
+            selection = json.loads((source_dir / "screening_selection.json").read_text())
+            jobs = replication_jobs(parent["jobs"], selection["replicate_candidates"], search["replication_seeds"])
+            plan = {**parent, "stage": "replication", "source_screening": source_dir.name, "jobs": jobs}
+        group_id = "us47-improve-"+("replicate-" if replicate_from else "")+suffix
+        destination /= group_id
+        destination.mkdir(parents=True, exist_ok=False)
+        plan.update(source_revision=revision, max_epochs=epochs, primary_metric="ndcg_at_5",
+                    test_evaluated=False, checkpoint_selection_includes_initial=True)
+        (destination / "improvement_plan.json").write_text(json.dumps(plan, indent=2)+"\n")
+        summaries = []
+        arguments = [(group_id, job, plan["signal_dates"], epochs, revision, source_hashes) for job in jobs]
+        for result in train_ablation.starmap(arguments, order_outputs=False):
+            _download(f"{group_id}/{result['name']}", result["files"], destination / result["name"], result.get("archive"))
+            summaries.append(result["summary"])
+            (destination / "improvement_results.json").write_text(json.dumps(summaries, indent=2)+"\n")
+            print(f"Downloaded {len(summaries)}/{len(jobs)}: {result['name']} "
+                  f"epoch={result['summary']['best_epoch']} NDCG@5={result['summary']['best_selection_score']:.6f}", flush=True)
+        print("Downloaded improvement experiments to", destination)
+        return
     if finetune_from:
         source_dir = Path(finetune_from).resolve()
         selection = json.loads((source_dir / "selection.json").read_text())

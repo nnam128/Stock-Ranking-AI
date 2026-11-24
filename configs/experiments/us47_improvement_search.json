@@ -1,0 +1,35 @@
+{
+  "primary_metric": "ndcg",
+  "top_k": 5,
+  "seed": 42,
+  "max_epochs": 20,
+  "patience": 5,
+  "replication_seeds": [42, 7, 99],
+  "small_model": {
+    "temporal_hidden_size": 64,
+    "temporal_num_layers": 1,
+    "cross_hidden_size": 64,
+    "attention_heads": 4,
+    "cross_num_layers": 1,
+    "feedforward_size": 128,
+    "fusion_hidden_size": 64,
+    "head_hidden_sizes": [[32], [32], [32]],
+    "dropout": 0.2
+  },
+  "candidates": [
+    {"name": "return_direct", "head_mode": "return", "encoder_learning_rate": 0.00003, "learning_rate": 0.0003},
+    {"name": "return_warm5", "head_mode": "return", "encoder_warmup_epochs": 5, "encoder_learning_rate": 0.000003, "learning_rate": 0.0003},
+    {"name": "return_frozen", "head_mode": "return", "freeze_encoders": true, "learning_rate": 0.0003},
+    {"name": "ltr5_direct", "head_mode": "ltr", "encoder_learning_rate": 0.00003, "learning_rate": 0.0003},
+    {"name": "ltr5_warm5", "head_mode": "ltr", "encoder_warmup_epochs": 5, "encoder_learning_rate": 0.000003, "learning_rate": 0.0001},
+    {"name": "ltr5_frozen", "head_mode": "ltr", "freeze_encoders": true, "learning_rate": 0.0001},
+    {"name": "multitask_ltr5_warm5", "head_mode": "all", "ranking_mode": "ltr", "encoder_warmup_epochs": 5, "encoder_learning_rate": 0.000003, "learning_rate": 0.0001, "loss": {"return_weight": 0.05, "log_volatility_weight": 0.05, "ranking_weight": 1.0}},
+    {"name": "multitask_return_warm5", "head_mode": "all", "ranking_mode": "return", "encoder_warmup_epochs": 5, "encoder_learning_rate": 0.000003, "learning_rate": 0.0003, "loss": {"return_weight": 0.2, "log_volatility_weight": 0.05, "ranking_weight": 1.0}},
+    {"name": "small_return_scratch", "head_mode": "return", "size": "small", "scratch": true, "encoder_learning_rate": 0.0003, "learning_rate": 0.0003},
+    {"name": "small_ltr5_scratch", "head_mode": "ltr", "size": "small", "scratch": true, "encoder_learning_rate": 0.0003, "learning_rate": 0.0003},
+    {"name": "small_return_ssl_warm5", "head_mode": "return", "size": "small", "encoder_warmup_epochs": 5, "encoder_learning_rate": 0.00001, "learning_rate": 0.0001},
+    {"name": "small_ltr5_ssl_warm5", "head_mode": "ltr", "size": "small", "encoder_warmup_epochs": 5, "encoder_learning_rate": 0.00001, "learning_rate": 0.0001},
+    {"name": "large_return_scratch", "head_mode": "return", "scratch": true, "encoder_learning_rate": 0.0003, "learning_rate": 0.0003},
+    {"name": "large_ltr5_scratch", "head_mode": "ltr", "scratch": true, "encoder_learning_rate": 0.0003, "learning_rate": 0.0003}
+  ]
+}

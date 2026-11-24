@@ -26,14 +26,22 @@ from .validation import FinalRankingValidator
 
 def run_experiment(config_path, output_dir, *, device="cpu", source_revision=None,
                    max_epochs=None, persist=None, dataset_overrides=None, signal_dates=None,
-                   branch_mode="parallel", head_mode="all", initialize_from=None, training_overrides=None):
+                   branch_mode="parallel", head_mode="all", initialize_from=None, training_overrides=None,
+                   model_overrides=None, loss_overrides=None, ranking_mode_override=None,
+                   selection_metric_override=None, seed_override=None, initialization_scope="all", use_pretraining=True):
     """Do not evaluate test/reserve; persist() can commit a remote Volume."""
     config_path = Path(config_path).resolve()
     root = next(p for p in config_path.parents if (p / "pyproject.toml").is_file())
     config = json.loads(config_path.read_text())
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=False)
-    seed = config["seed"]
+    seed = config["seed"] if seed_override is None else seed_override
+    if type(seed) is not int or seed < 0:
+        raise ValueError("seed must be a nonnegative integer")
+    if initialization_scope not in ("all", "encoders"):
+        raise ValueError("initialization_scope must be all or encoders")
+    if seed_override is not None:
+        dataset_overrides = {**(dataset_overrides or {}), "seed": seed}
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -51,6 +59,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         raise ValueError("Validation must contain usable queries")
     data.save_artifacts(output / "data")
     model_options = dict(config["model"])
+    model_options.update(model_overrides or {})
     loss_options = dict(config["loss"])
     if head_mode not in ("all", "return", "volatility", "ltr"):
         raise ValueError("Unknown head ablation")
@@ -63,7 +72,8 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         loss_options.update(return_weight=float(head_mode == "return"),
                             log_volatility_weight=float(head_mode == "volatility"),
                             ranking_weight=float(head_mode == "ltr"))
-    ranking_mode = "fusion" if head_mode == "all" else head_mode
+    loss_options.update(loss_overrides or {})
+    ranking_mode = ranking_mode_override or ("fusion" if head_mode == "all" else head_mode)
     model = MultitaskRankingModel(data.model_config(**model_options), branch_mode=branch_mode)
     loss_config = LossConfig(top_k=data.config.top_k, **loss_options)
     training_values = dict(config["training"])
@@ -73,7 +83,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     training_config = TrainingConfig(**training_values)
     trainer = Trainer(model, MultitaskLoss(loss_config), training_config, device=device)
     processor = PredictionPostprocessor(data.target_transforms, data.inference_config, ranking_mode=ranking_mode)
-    selection_metric = config.get("selection_metric", "ndcg")
+    selection_metric = selection_metric_override or config.get("selection_metric", "ndcg")
     validator = FinalRankingValidator(data.validation_source(), processor, selection_metric=selection_metric)
     dataset_version = hashlib.sha256(json.dumps(data.provenance, sort_keys=True).encode()).hexdigest()
     manifest = InferenceManifest(output.name, dataset_version, "fold-0", data.config.horizon,
@@ -88,6 +98,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "branch_mode": branch_mode, "head_mode": head_mode, "ranking_mode": ranking_mode,
         "selection_metric": selection_metric,
         "checkpoint_selection_includes_initial": True,
+        "initialization_scope": initialization_scope,
         "source_sha256": source_hash.hexdigest(),
         "model": asdict(model.config), "loss": asdict(loss_config),
         "dataset": asdict(data.config),
@@ -97,7 +108,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
                      ("torch", "numpy", "pandas", "pyarrow", "exchange-calendars")},
         "test_evaluated": False,
     }
-    pretraining_config = PretrainingConfig(**config["pretraining"]) if "pretraining" in config else None
+    pretraining_config = PretrainingConfig(**config["pretraining"]) if "pretraining" in config and use_pretraining else None
     pretraining_summary = None
     if pretraining_config is not None:
         resolved["pretraining"] = asdict(pretraining_config)
@@ -109,12 +120,14 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         source_inputs = InputTransforms.from_dict(json.loads((source_path.parent / "data/input_transforms.json").read_text()))
         if source_inputs != data.input_transforms or source.postprocessor.transforms != data.target_transforms:
             raise ValueError("Pretrained fold transforms must match the ablation fold")
-        for attr in ("temporal_encoder", "cross_sectional_encoder", "fusion"):
+        attrs = ("temporal_encoder", "cross_sectional_encoder") + (("fusion",) if initialization_scope == "all" else ())
+        for attr in attrs:
             destination_module = getattr(model, attr)
             if destination_module is not None:
                 destination_module.load_state_dict(getattr(source.model, attr).state_dict(), strict=True)
-        for name, head in model.heads.items():
-            head.load_state_dict(source.model.heads[name].state_dict(), strict=True)
+        if initialization_scope == "all":
+            for name, head in model.heads.items():
+                head.load_state_dict(source.model.heads[name].state_dict(), strict=True)
         pretraining_summary = json.loads((source_path.parent / "pretraining_summary.json").read_text())
         pretraining_summary = {**pretraining_summary, "reused_checkpoint": str(source_path),
                                "source_checkpoint_sha256": hashlib.sha256(source_path.read_bytes()).hexdigest()}
@@ -163,6 +176,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     def save_epoch(record):
         nonlocal epoch_start, best_finetuned_validation, best_finetuned_epoch
         payload = asdict(record)
+        payload["encoders_frozen"] = training_config.freeze_encoders or record.epoch <= training_config.encoder_warmup_epochs
         payload["seconds"] = time.monotonic()-epoch_start
         with (output / "history.jsonl").open("a") as stream:
             stream.write(json.dumps(payload)+"\n")
@@ -218,6 +232,8 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "best_finetuned_epoch": best_finetuned_epoch,
         "best_finetuned_rank_ic": best_finetuned_validation.rank_ic,
         "best_finetuned_ndcg": best_finetuned_validation.final_ndcg,
+        "encoder_warmup_epochs": training_config.encoder_warmup_epochs,
+        "freeze_encoders": training_config.freeze_encoders,
         "initial_validation_ndcg": initial.final_ndcg,
         "initial_validation_rank_ic": initial.rank_ic,
         "top_k": data.config.top_k, "stopped_early": result.stopped_early,

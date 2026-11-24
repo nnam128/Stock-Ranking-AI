@@ -87,6 +87,38 @@ def test_real_epoch_updates_model_and_clips_global_gradient(trainer, batch):
     assert report.total_loss > 0
 
 
+@pytest.mark.parametrize("permanent", [False, True])
+def test_encoder_freezing_preserves_weights_dropout_mode_and_adam_state(trainer, batch, permanent):
+    trainer.config = replace(trainer.config, encoder_warmup_epochs=0 if permanent else 2,
+                             freeze_encoders=permanent)
+    encoders = (trainer.model.temporal_encoder, trainer.model.cross_sectional_encoder)
+    before = [deepcopy(module.state_dict()) for module in encoders]
+    heads_before = deepcopy(trainer.model.heads.state_dict())
+    trainer.train_epoch([batch], epoch=1)
+    for module, expected in zip(encoders, before):
+        assert not module.training
+        assert all(not parameter.requires_grad and parameter not in trainer.optimizer.state for parameter in module.parameters())
+        for name, value in module.state_dict().items():
+            torch.testing.assert_close(value, expected[name], rtol=0, atol=0)
+    assert any(not torch.equal(value, heads_before[name]) for name, value in trainer.model.heads.state_dict().items())
+    trainer.train_epoch([batch], epoch=3)
+    for module, expected in zip(encoders, before):
+        changed = any(not torch.equal(value, expected[name]) for name, value in module.state_dict().items())
+        assert changed == (not permanent)
+        assert module.training == (not permanent)
+        if not permanent:
+            assert all(trainer.optimizer.state[parameter]["step"].item() == 1 for parameter in module.parameters())
+
+
+def test_early_stopping_waits_for_warmup_and_resets_at_unfreeze(trainer, batch):
+    trainer.config = replace(trainer.config, max_epochs=6, encoder_warmup_epochs=3)
+    source = ListSource([batch])
+    result = trainer.fit(source, ScriptedValidator([.8, .7, .6, .65, .64, .63]))
+    assert source.epochs == [1, 2, 3, 4, 5, 6]
+    assert result.best_epoch == 1
+    assert not result.stopped_early
+
+
 def test_epoch_callback_includes_best_and_early_stopping_epochs(trainer, batch):
     records = []
     result = trainer.fit(ListSource([batch]), ScriptedValidator([.5, .6, .55, .54]),

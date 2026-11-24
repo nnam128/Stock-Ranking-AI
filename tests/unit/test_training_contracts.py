@@ -7,6 +7,9 @@ from stock_ranking.training import BaseBatchSource, BaseValidator, TrainingConfi
     {"max_epochs": 0}, {"max_epochs": True}, {"patience": -1},
     {"learning_rate": 0}, {"learning_rate": float("nan")},
     {"weight_decay": -0.1}, {"max_grad_norm": 0}, {"min_delta": float("inf")},
+    {"encoder_warmup_epochs": -1}, {"encoder_warmup_epochs": True},
+    {"encoder_warmup_epochs": 51}, {"freeze_encoders": 1},
+    {"freeze_encoders": True, "encoder_warmup_epochs": 2},
 ])
 def test_invalid_training_settings_are_rejected(kwargs):
     with pytest.raises(ValueError):

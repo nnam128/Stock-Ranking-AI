@@ -51,9 +51,16 @@ class Trainer:
             ]
         self.optimizer = torch.optim.AdamW(parameters, lr=config.learning_rate, weight_decay=config.weight_decay)
 
-    def train_epoch(self, batches: Iterable[TrainingBatch]) -> EpochMetrics:
+    def train_epoch(self, batches: Iterable[TrainingBatch], *, epoch: int = 1) -> EpochMetrics:
         """Train once over batches; missing all enabled labels means no optimizer step."""
         self.model.train()
+        frozen = self.config.freeze_encoders or epoch <= self.config.encoder_warmup_epochs
+        for name in ("temporal_encoder", "cross_sectional_encoder"):
+            encoder = getattr(self.model, name, None)
+            if encoder is not None:
+                encoder.requires_grad_(not frozen)
+                if frozen:
+                    encoder.eval()
         sums = dict.fromkeys(_TASKS, 0.0)
         used = dict.fromkeys(_TASKS, 0)
         skipped = dict.fromkeys(_TASKS, 0)
@@ -132,7 +139,9 @@ class Trainer:
             best_optimizer = deepcopy(self.optimizer.state_dict())
         stopped_early = False
         for epoch in range(1, self.config.max_epochs + 1):
-            training = self.train_epoch(source.iter_batches(epoch))
+            if self.config.encoder_warmup_epochs and epoch == self.config.encoder_warmup_epochs + 1:
+                patience_score, bad_epochs = float("-inf"), 0
+            training = self.train_epoch(source.iter_batches(epoch), epoch=epoch)
             if training.optimizer_steps == 0:
                 raise ValueError("training epoch has no usable labels for enabled tasks")
             self.model.eval()
@@ -156,11 +165,10 @@ class Trainer:
                 patience_score, bad_epochs = validation.score, 0
             else:
                 bad_epochs += 1
-                if bad_epochs >= self.config.patience:
-                    stopped_early = epoch < self.config.max_epochs
             if on_epoch_end is not None:
                 on_epoch_end(record)
-            if bad_epochs >= self.config.patience:
+            if bad_epochs >= self.config.patience and epoch > self.config.encoder_warmup_epochs:
+                stopped_early = epoch < self.config.max_epochs
                 break
         self.model.load_state_dict(best_model)
         self.optimizer.load_state_dict(best_optimizer)
