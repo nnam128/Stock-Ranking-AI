@@ -4,7 +4,7 @@ import pytest
 import torch
 from torch import nn
 
-from stock_ranking.evaluation import spearman_rank_ic
+from stock_ranking.evaluation import ndcg_at_k, spearman_rank_ic, spearman_rank_ic_at_k
 from stock_ranking.inference import InferenceConfig, PredictionPostprocessor, QueryMetadata, TargetTransforms
 from stock_ranking.models import BaseRankingModel, ModelInputs, ModelOutputs
 from stock_ranking.training import BaseValidationSource, FinalRankingValidator, RankingValidationBatch, ValidationResult
@@ -64,3 +64,22 @@ def test_rank_ic_policy_allows_negative_scores_and_rejects_invalid_values():
     for value in (float("nan"), 1.01, -1.01):
         with pytest.raises(ValueError, match="rank_ic"):
             ValidationResult(.5, 1, 1, rank_ic=value)
+
+
+def test_top_ic_selects_predicted_top_k_and_never_promotes_future_labelled_rows():
+    order = ["A", "B", "C", "D"]
+    scores = dict(zip(order, [4., 3., 2., 1.]))
+    q = dict(zip(order, [1., 2., 100., 50.]))
+    assert spearman_rank_ic_at_k(order, scores, q, 2) == -1.
+    # Actual Top-2 would be C,D and give +1, which answers a different question.
+    assert spearman_rank_ic_at_k(["C", "D", "A", "B"], scores, q, 2) == 1.
+    del q["B"]
+    assert spearman_rank_ic_at_k(order, scores, q, 2) is None
+
+
+def test_ndcg_at_five_uses_the_ideal_top_five_from_the_full_universe():
+    order = [str(i) for i in range(20)]
+    relevance = {str(i): float(i) for i in range(20)}
+    discounts = [1/math.log2(i+2) for i in range(5)]
+    expected = sum(i*d for i, d in zip(range(5), discounts))/sum(i*d for i, d in zip(range(19, 14, -1), discounts))
+    assert ndcg_at_k(order, relevance, 5) == pytest.approx(expected)
