@@ -1,4 +1,4 @@
-"""Backtest saved models: --checkpoint LABEL=PATH [--checkpoint LABEL=PATH ...]."""
+"""Backtest checkpoints or output-fusion JSON: --checkpoint LABEL=PATH (repeatable)."""
 
 import argparse
 from datetime import datetime, timezone

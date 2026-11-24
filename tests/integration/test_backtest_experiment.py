@@ -3,16 +3,18 @@ import json
 import numpy as np
 import pandas as pd
 import torch
+import pytest
 
 from stock_ranking.backtesting import BacktestConfig
 from stock_ranking.backtesting.experiment import backtest_checkpoints
 from stock_ranking.data import DateSplit, RankingDataConfig, US_47_FEATURES, prepare_ranking_data
 from stock_ranking.inference import InferenceManifest
 from stock_ranking.models import MultitaskRankingModel
-from stock_ranking.training import save_checkpoint
+from stock_ranking.training import save_checkpoint, save_output_fusion
 
 
-def test_saved_checkpoint_to_net_nav_uses_input_only_signals_and_frozen_artifacts(tmp_path, monkeypatch):
+@pytest.mark.parametrize("output_fusion", [False, True])
+def test_saved_checkpoint_to_net_nav_uses_input_only_signals_and_frozen_artifacts(tmp_path, monkeypatch, output_fusion):
     dates = pd.bdate_range("2022-01-03", periods=40)
     rows = []
     for index, ticker in enumerate(("A", "B", "C")):
@@ -32,12 +34,25 @@ def test_saved_checkpoint_to_net_nav_uses_input_only_signals_and_frozen_artifact
     torch.manual_seed(271)
     model = MultitaskRankingModel(data.model_config(temporal_hidden_size=4, cross_hidden_size=4,
         attention_heads=1, feedforward_size=8, fusion_hidden_size=4,
-        head_names=("return", "log_volatility"), head_hidden_sizes=((3,), (3,)), dropout=0.))
+        head_names=("return", "log_volatility"), head_hidden_sizes=((3,), (3,)), dropout=0.),
+        branch_mode="gru" if output_fusion else "parallel")
     checkpoint = tmp_path / "model" / "best.pt"
     data.save_artifacts(checkpoint.parent / "data")
     save_checkpoint(model, checkpoint, target_transforms=data.target_transforms,
                     inference_config=data.inference_config,
                     manifest=InferenceManifest("toy", "toy-data", "fold-0", 2, data.feature_schema))
+    if output_fusion:
+        ranking = MultitaskRankingModel(data.model_config(temporal_hidden_size=4, cross_hidden_size=4,
+            attention_heads=1, feedforward_size=8, fusion_hidden_size=4, head_names=("ranking",),
+            head_hidden_sizes=((3,),), dropout=0.), branch_mode="transformer")
+        ranking_path = tmp_path / "ranking/best.pt"
+        data.save_artifacts(ranking_path.parent / "data")
+        save_checkpoint(ranking, ranking_path, target_transforms=data.target_transforms,
+            inference_config=data.inference_config, ranking_mode="ltr",
+            manifest=InferenceManifest("toy-ranking", "toy-data", "fold-0", 2, data.feature_schema))
+        reference = tmp_path / "fusion.json"
+        save_output_fusion(checkpoint, ranking_path, reference)
+        checkpoint = reference
     (tmp_path / "pyproject.toml").write_text("[project]\nname='test-backtest'\n")
     config_path = tmp_path / "config.json"
     config_path.write_text('{"prices_path":"prices.parquet"}')
