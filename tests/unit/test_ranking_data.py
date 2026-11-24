@@ -231,3 +231,21 @@ def test_targets_can_be_inverse_transformed_to_original_units(panels):
     np.testing.assert_allclose(labels.standardized_return*t.return_scale+t.return_mean, labels.return_log_h)
     np.testing.assert_allclose(labels.standardized_log_volatility*t.log_volatility_scale+t.log_volatility_mean,
                                labels.log_volatility_h)
+
+
+def test_selected_dates_refit_transforms_and_floor_on_retained_train_queries(panels):
+    features, prices, dates, config = panels
+    chosen = {"train": dates[5:25], "validation": dates[47:55]}
+    data = prepare_ranking_data(features, prices, dates, config, signal_dates=chosen)
+    assert data.datasets["train"].signal_dates.equals(dates[5:25])
+    assert data.datasets["validation"].signal_dates.equals(dates[47:55])
+    assert data.input_transforms.fit_first_date == dates[3].date().isoformat()
+    assert data.input_transforms.fit_last_date == dates[24].date().isoformat()
+    kept = data.targets.loc[data.targets.split.eq("train") & data.targets.ranking_mask]
+    assert set(kept.date_id) == set(dates[5:25])
+    assert data.inference_config.volatility_floor == pytest.approx(
+        max(config.epsilon, kept.volatility_h.quantile(config.volatility_floor_quantile)))
+    # Excluding signal dates does not erase the history of retained queries.
+    assert data.datasets["train"][0].batch.inputs.temporal.shape[2] == 3
+    with pytest.raises(ValueError, match="Unknown split"):
+        prepare_ranking_data(features, prices, dates, config, signal_dates={"typo": dates[:2]})

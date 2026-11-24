@@ -25,7 +25,7 @@ from .validation import FinalRankingValidator
 
 
 def run_experiment(config_path, output_dir, *, device="cpu", source_revision=None,
-                   max_epochs=None, persist=None):
+                   max_epochs=None, persist=None, dataset_overrides=None, signal_dates=None):
     """Do not evaluate test/reserve; persist() can commit a remote Volume."""
     config_path = Path(config_path).resolve()
     root = next(p for p in config_path.parents if (p / "pyproject.toml").is_file())
@@ -41,7 +41,11 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         torch.backends.cudnn.benchmark = False
         torch.backends.cudnn.deterministic = True
     started = time.monotonic()
-    data = load_ranking_data(root / config["data_config"])
+    if dataset_overrides or signal_dates is not None:
+        data = load_ranking_data(root / config["data_config"], dataset_overrides=dataset_overrides,
+                                 signal_dates=signal_dates)
+    else:
+        data = load_ranking_data(root / config["data_config"])
     if not len(data.datasets["validation"]):
         raise ValueError("Validation must contain usable queries")
     data.save_artifacts(output / "data")
@@ -66,6 +70,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "name": config["name"], "seed": seed, "source_revision": source_revision,
         "source_sha256": source_hash.hexdigest(),
         "model": asdict(model.config), "loss": asdict(loss_config),
+        "dataset": asdict(data.config),
         "training": asdict(training_config), "device": str(device),
         "gpu": torch.cuda.get_device_name() if str(device).startswith("cuda") else None,
         "packages": {name: version(name) for name in
@@ -143,6 +148,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     pd.DataFrame(rows).to_csv(output / "validation_predictions.csv", index=False)
     summary = {
         "run_id": output.name, "epochs_completed": len(result.history),
+        "horizon": data.config.horizon, "lookback": data.config.lookback,
         "best_epoch": result.best_epoch, "best_validation_ndcg": result.best_ndcg,
         "initial_validation_ndcg": initial.final_ndcg,
         "top_k": data.config.top_k, "stopped_early": result.stopped_early,

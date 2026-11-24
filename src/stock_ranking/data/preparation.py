@@ -1,6 +1,6 @@
 """Join the data contract end-to-end without fitting on validation or test."""
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import hashlib
 import json
 from pathlib import Path
@@ -105,8 +105,16 @@ def _validated_panel(frame, config, sessions, name):
     return frame
 
 
-def prepare_ranking_data(features, prices, sessions, config=None):
+def prepare_ranking_data(features, prices, sessions, config=None, *, signal_dates=None):
     config = config or RankingDataConfig()
+    selected_dates = {}
+    for name, values in (signal_dates or {}).items():
+        if name not in {s.name for s in config.splits}:
+            raise ValueError(f"Unknown split in signal-date selection: {name}")
+        dates = pd.DatetimeIndex(values)
+        if dates.tz is not None or dates.has_duplicates or dates.isna().any():
+            raise ValueError("Selected signal dates must be unique, nonmissing and timezone-naive")
+        selected_dates[name] = dates
     sessions = pd.DatetimeIndex(sessions)
     if (sessions.empty or sessions.isna().any() or sessions.has_duplicates
             or sessions.tz is not None or not sessions.is_monotonic_increasing):
@@ -156,7 +164,8 @@ def prepare_ranking_data(features, prices, sessions, config=None):
         within_boundary = label_ends.notna() & (label_ends <= pd.Timestamp(split.end))
         split_names[inside] = split.name
         boundary_ok[inside] = within_boundary[inside]
-        keep = inside & within_boundary & input_eligible & enough_labels
+        allowed = sessions.isin(selected_dates[split.name]) if split.name in selected_dates else np.ones(len(sessions), dtype=bool)
+        keep = inside & within_boundary & input_eligible & enough_labels & allowed
         eligible |= keep
         split_positions[split.name] = np.flatnonzero(keep)
         summaries.append({
@@ -167,6 +176,7 @@ def prepare_ranking_data(features, prices, sessions, config=None):
             "immature_queries": int((inside & input_eligible & label_ends.isna()).sum()),
             "insufficient_label_queries": int((inside & input_eligible & within_boundary & ~enough_labels).sum()),
             "supervised_queries": int(keep.sum()),
+            "excluded_by_date_selection": int((inside & within_boundary & input_eligible & enough_labels & ~allowed).sum()),
             "first_signal": sessions[keep].min().date().isoformat() if keep.any() else None,
             "last_signal": sessions[keep].max().date().isoformat() if keep.any() else None,
         })
@@ -233,7 +243,7 @@ def prepare_ranking_data(features, prices, sessions, config=None):
                                targets, coverage, pd.DataFrame(summaries), {})
 
 
-def load_ranking_data(config_path):
+def load_ranking_data(config_path, *, dataset_overrides=None, signal_dates=None):
     """Read prepared Parquet files; no network or notebook state is required."""
     import exchange_calendars as xcals
     path = Path(config_path).resolve()
@@ -242,6 +252,8 @@ def load_ranking_data(config_path):
         raise ValueError("Data config must live inside the repository")
     payload = json.loads(path.read_text(encoding="utf-8"))
     config = RankingDataConfig.from_json(path)
+    if dataset_overrides:
+        config = replace(config, **dataset_overrides)
     if config.market != "US":
         raise ValueError("File loader currently supports the US/XNYS calendar only")
     paths = {name: root / payload[name] for name in ("features_path", "prices_path")}
@@ -249,10 +261,17 @@ def load_ranking_data(config_path):
     sessions = xcals.get_calendar("XNYS").sessions_in_range(prices.date_id.min(), prices.date_id.max())
     if sessions.tz is not None:
         sessions = sessions.tz_localize(None)
-    prepared = prepare_ranking_data(features, prices, sessions, config)
+    prepared = prepare_ranking_data(features, prices, sessions, config, signal_dates=signal_dates)
     prepared.provenance = {name: {"path": str(p.relative_to(root)), "sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
                            for name, p in {**paths, "config_path": path}.items()}
     feature_manifest = paths["features_path"].parent / "feature_manifest.json"
     if feature_manifest.exists():
         prepared.provenance["feature_manifest"] = json.loads(feature_manifest.read_text(encoding="utf-8"))
+    if dataset_overrides:
+        prepared.provenance["dataset_overrides"] = dataset_overrides
+    if signal_dates is not None:
+        prepared.provenance["selected_signal_dates"] = {
+            name: pd.DatetimeIndex(values).strftime("%Y-%m-%d").tolist()
+            for name, values in signal_dates.items()
+        }
     return prepared

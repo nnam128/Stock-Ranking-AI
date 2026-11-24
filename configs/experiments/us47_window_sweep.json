@@ -1,0 +1,10 @@
+{
+  "base_experiment": "configs/experiments/us47_modal_pretrain.json",
+  "horizons": [5, 10, 20],
+  "lookbacks": [20, 60, 120],
+  "matched_splits": ["train", "validation"],
+  "seed": 42,
+  "max_epochs": 20,
+  "selection_metric": "best_finetuned_validation_ndcg_at_10",
+  "test_evaluated": false
+}
