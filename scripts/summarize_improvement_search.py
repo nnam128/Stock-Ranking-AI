@@ -19,9 +19,9 @@ from stock_ranking.evaluation import ndcg_at_k, spearman_rank_ic, spearman_rank_
 from stock_ranking.training import FinalRankingValidator, load_checkpoint
 
 
-def daily_metrics(trial, filename):
+def daily_metrics(trial, filename, *, target_trial=None):
     predictions = pd.read_csv(trial / filename, float_precision="round_trip")
-    targets = pd.read_parquet(trial / "data/targets.parquet")
+    targets = pd.read_parquet((target_trial or trial) / "data/targets.parquet")
     targets["signal_date"] = targets.date_id.dt.strftime("%Y-%m-%d")
     targets = targets.loc[targets.split.eq("validation") & targets.ranking_mask]
     frame = predictions.merge(targets, left_on=["signal_date", "ticker"],
@@ -66,6 +66,7 @@ def summarize(directory):
                              dataset_overrides={"horizon": window["horizon"], "lookback": window["lookback"],
                                                 "top_k": int(primary.rsplit("_", 1)[-1])},
                              signal_dates=plan["signal_dates"])
+    data_cache = {(window["horizon"], window["lookback"]): data}
     rng = np.random.default_rng(42)
     count, block = len(dates), window["horizon"]
     starts = rng.integers(count, size=(2000, int(np.ceil(count/block))))
@@ -77,6 +78,12 @@ def summarize(directory):
     rows, daily, audits = [], [], []
     for job in plan["jobs"]:
         name = job["name"]
+        key = (job["horizon"], job["lookback"])
+        if key not in data_cache:
+            data_cache[key] = load_ranking_data(ROOT / plan.get("data_config", "configs/data/us_47_h5.json"),
+                dataset_overrides={"horizon": key[0], "lookback": key[1], "top_k": int(primary.rsplit("_", 1)[-1])},
+                signal_dates=plan["signal_dates"])
+        trial_data = data_cache[key]
         trial = directory / name
         summary = json.loads((trial / "summary.json").read_text())
         if summary["selection_metric"] != "ndcg" or summary["top_k"] not in (5, 10):
@@ -98,13 +105,14 @@ def summarize(directory):
             expected = summary["best_validation_ndcg" if stage == "selected" else "best_finetuned_ndcg"]
             if abs(metrics[f"ndcg_at_{summary['top_k']}"].mean()-expected) > 1e-6:
                 raise ValueError(f"Export disagrees with selected weights: {name}/{stage}")
-            cpu = FinalRankingValidator(data.validation_source(), checkpoints[stage].postprocessor,
+            cpu = FinalRankingValidator(trial_data.validation_source(), checkpoints[stage].postprocessor,
                                         selection_metric="ndcg").evaluate(checkpoints[stage].model)
             if abs(cpu.final_ndcg-expected) > .001:
                 raise ValueError(f"CPU/GPU NDCG mismatch: {name}/{stage}")
             audits.append({"trial": name, "stage": stage, "cpu_ndcg5": cpu.final_ndcg,
                            "gpu_ndcg5": expected, "absolute_error": abs(cpu.final_ndcg-expected)})
             row = {"trial": name, "candidate": job["candidate"], "seed": job["seed_override"], "stage": stage,
+                   "horizon": job["horizon"], "lookback": job["lookback"],
                    "epoch": summary["best_epoch" if stage == "selected" else "best_finetuned_epoch"],
                    "initial_ndcg5": summary["initial_validation_ndcg"], "parameters": summary["parameters"],
                    **metrics.mean().to_dict(), "checkpoint": f"{name}/{'best.pt' if stage == 'selected' else 'best_finetuned.pt'}"}
@@ -141,7 +149,7 @@ def summarize(directory):
             raise ValueError("Incomplete initialization/shuffle seed replication")
         seed_mean = trained_daily.groupby(["candidate", "signal_date"])[
             ["ndcg_at_5", "ndcg_at_10", "ic_at_10", "rank_ic", "ndcg5_minus_random", "ndcg10_minus_random"]].mean()
-        reference = seed_mean.loc["return_direct"].reindex(dates)
+        reference = seed_mean.loc[plan.get("control_candidate", "return_direct")].reindex(dates)
         for candidate, group in seed_mean.groupby(level=0):
             values = group.droplevel(0).reindex(dates)
             row = {"candidate": candidate, **values.mean().to_dict()}

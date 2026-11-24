@@ -163,14 +163,15 @@ def _download(remote_prefix, filenames, destination, archive_name=None):
 @app.local_entrypoint()
 def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "pilot", sweep: bool = False,
           ablation_from: str = "", reuse_sweep: str = "", finetune_from: str = "",
-          improve_from: str = "", replicate_from: str = "", validate_from: str = "", search_top_k: int = 5):
+          improve_from: str = "", replicate_from: str = "", validate_from: str = "", search_top_k: int = 5,
+          job_plan: str = ""):
     if not 1 <= epochs <= 50:
         raise ValueError("epochs must be between 1 and 50")
     if variant not in EXPERIMENTS:
         raise ValueError(f"variant must be one of {tuple(EXPERIMENTS)}")
     if search_top_k not in (5, 10):
         raise ValueError("search_top_k must be 5 or 10")
-    if sum((bool(sweep), bool(ablation_from), bool(finetune_from), bool(improve_from), bool(replicate_from), bool(validate_from))) > 1:
+    if sum((bool(sweep), bool(ablation_from), bool(finetune_from), bool(improve_from), bool(replicate_from), bool(validate_from), bool(job_plan))) > 1:
         raise ValueError("Choose one experiment group")
     suffix = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:6]
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
@@ -181,12 +182,15 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
     destination = Path(output_dir)
     if not destination.is_absolute():
         destination = ROOT / destination
-    if improve_from or replicate_from or validate_from:
+    if improve_from or replicate_from or validate_from or job_plan:
         sys.path.insert(0, str(ROOT / "src"))
         from stock_ranking.training.improvement import improvement_jobs, replication_jobs
 
         search = json.loads((ROOT / IMPROVEMENT_CONFIG).read_text())
-        if improve_from:
+        if job_plan:
+            plan = json.loads(Path(job_plan).read_text())
+            jobs = plan["jobs"]
+        elif improve_from:
             source_dir = Path(improve_from).resolve()
             selection = json.loads((source_dir / "selection.json").read_text())
             signal_dates = json.loads((source_dir / "sweep_plan.json").read_text())["signal_dates"]
@@ -206,7 +210,7 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
             source_dir = Path(validate_from).resolve()
             parent = json.loads((source_dir / "improvement_plan.json").read_text())
             comparison = pd.read_csv(source_dir / "replication_comparison.csv").sort_values(f"ndcg_at_{search_top_k}", ascending=False)
-            candidates = list(dict.fromkeys([comparison.iloc[0].candidate, "return_direct"]))
+            candidates = comparison.candidate.tolist()
             templates = {job["candidate"]: job for job in parent["jobs"]}
             jobs = []
             for candidate in candidates:
@@ -218,7 +222,7 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
             plan = {**parent, "stage": "temporal_validation", "source_replication": source_dir.name,
                     "signal_dates": None, "jobs": jobs, "data_config": FOLD2022_CONFIG,
                     "validation_seeds": [42, 7], "initialization": "Fresh training/pretraining on 2020-2021 only; validate 2022"}
-        group_id = "us47-improve-"+("replicate-" if replicate_from else "timefold-" if validate_from else "")+suffix
+        group_id = "us47-improve-"+("replicate-" if replicate_from else "timefold-" if validate_from else "custom-" if job_plan else "")+suffix
         destination /= group_id
         destination.mkdir(parents=True, exist_ok=False)
         for job in jobs:
