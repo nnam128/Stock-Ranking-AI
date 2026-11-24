@@ -1,0 +1,16 @@
+{
+  "horizon": 20,
+  "lookback": 20,
+  "top_k": 10,
+  "seeds": [42, 7],
+  "max_epochs": 20,
+  "patience": 5,
+  "learning_rate": 0.0003,
+  "encoder_learning_rate": 0.00003,
+  "return_weight": 1.0,
+  "volatility_weights": {"sharpe_v010": 0.1, "sharpe_v025": 0.25, "sharpe_equal": 1.0},
+  "ranking_weight": 0.0,
+  "ranking_policy": "Descending (predicted horizon log return - known risk-free return) / max(predicted horizon volatility, train-only floor)",
+  "initialization_scope": "encoders",
+  "test_evaluated": false
+}

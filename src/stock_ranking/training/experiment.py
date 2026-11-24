@@ -44,6 +44,8 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         raise ValueError("initialization_scope must be all or encoders")
     if seed_override is not None:
         dataset_overrides = {**(dataset_overrides or {}), "seed": seed}
+    if head_mode == "return_volatility":
+        dataset_overrides = {**(dataset_overrides or {}), "fusion_weight": 1.}
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
@@ -63,19 +65,20 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     model_options = dict(config["model"])
     model_options.update(model_overrides or {})
     loss_options = dict(config["loss"])
-    if head_mode not in ("all", "return", "volatility", "ltr"):
+    if head_mode not in ("all", "return", "volatility", "ltr", "return_volatility"):
         raise ValueError("Unknown head ablation")
     if head_mode != "all":
-        name = {"return": "return", "volatility": "log_volatility", "ltr": "ranking"}[head_mode]
+        selected_names = (["return", "log_volatility"] if head_mode == "return_volatility" else
+                          [{"return": "return", "volatility": "log_volatility", "ltr": "ranking"}[head_mode]])
         names = model_options.get("head_names", ["return", "log_volatility", "ranking"])
         rows = model_options.get("head_hidden_sizes", [[32], [32], [32]])
-        model_options["head_names"] = [name]
-        model_options["head_hidden_sizes"] = [rows[list(names).index(name)]]
-        loss_options.update(return_weight=float(head_mode == "return"),
-                            log_volatility_weight=float(head_mode == "volatility"),
-                            ranking_weight=float(head_mode == "ltr"))
+        model_options["head_names"] = selected_names
+        model_options["head_hidden_sizes"] = [rows[list(names).index(name)] for name in selected_names]
+        loss_options.update(return_weight=float("return" in selected_names),
+                            log_volatility_weight=float("log_volatility" in selected_names),
+                            ranking_weight=float("ranking" in selected_names))
     loss_options.update(loss_overrides or {})
-    ranking_mode = ranking_mode_override or ("fusion" if head_mode == "all" else head_mode)
+    ranking_mode = ranking_mode_override or ("fusion" if head_mode in ("all", "return_volatility") else head_mode)
     model = MultitaskRankingModel(data.model_config(**model_options), branch_mode=branch_mode)
     loss_config = LossConfig(top_k=data.config.top_k, **loss_options)
     training_values = dict(config["training"])

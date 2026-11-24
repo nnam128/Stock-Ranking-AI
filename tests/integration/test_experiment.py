@@ -37,7 +37,9 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
     )
     data = prepare_ranking_data(features, features, dates, config)
     def load_data(path, *, dataset_overrides=None, signal_dates=None):
-        return replace(data, config=replace(data.config, **(dataset_overrides or {})))
+        resolved = replace(data.config, **(dataset_overrides or {}))
+        return replace(data, config=resolved, inference_config=replace(data.inference_config,
+            horizon=resolved.horizon, top_k=resolved.top_k, fusion_weight=resolved.fusion_weight))
     monkeypatch.setattr("stock_ranking.training.experiment.load_ranking_data", load_data)
     # Keep a tiny model but use the repository's actual experiment configuration.
     repository = Path(__file__).resolve().parents[2]
@@ -90,7 +92,7 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
             selected = load_checkpoint(output / "best.pt").model
             for name, value in selected.state_dict().items():
                 torch.testing.assert_close(value, source.state_dict()[name], rtol=0, atol=0)
-        for head_mode in ("return", "volatility", "ltr"):
+        for head_mode in ("return", "volatility", "ltr", "return_volatility"):
             reused_output = tmp_path / head_mode
             reused = run_experiment(path, reused_output, max_epochs=1, branch_mode=branch_mode,
                                      head_mode=head_mode, initialize_from=output / "backbone_pretrained.pt")
@@ -99,6 +101,18 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
             initialized = load_checkpoint(reused_output / "backbone_pretrained.pt").model
             for name, value in initialized.state_dict().items():
                 torch.testing.assert_close(value, source.state_dict()[name], rtol=0, atol=0)
+            if head_mode == "return_volatility":
+                predictor = load_checkpoint(reused_output / "best_finetuned.pt")
+                assert set(predictor.model.heads) == {"return", "log_volatility"}
+                assert predictor.postprocessor.config.fusion_weight == 1.
+                assert not any(key.startswith("heads.ranking.") for key in predictor.model.state_dict())
+                assert reused["ranking_mode"] == "fusion"
+                predictions = pd.read_csv(reused_output / "finetuned_validation_predictions.csv")
+                assert predictions.ltr_score.isna().all()
+                assert predictions.rank_ltr.isna().all()
+                expected = predictions.predicted_return_log_h/predictions.predicted_volatility_h.clip(
+                    lower=predictor.postprocessor.config.volatility_floor)
+                np.testing.assert_allclose(predictions.risk_adjusted_score, expected)
         independent_output = tmp_path / "new_heads"
         run_experiment(path, independent_output, max_epochs=1, branch_mode=branch_mode, head_mode="return",
                        initialize_from=output / "backbone_pretrained.pt", initialization_scope="encoders",
