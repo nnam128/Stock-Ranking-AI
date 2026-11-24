@@ -215,13 +215,17 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
         destination.mkdir(parents=True, exist_ok=False)
         horizon, lookback = selection["horizon"], selection["lookback"]
         winner = selection["selected_trial"]
-        shutil.copytree(source_dir / winner, destination / "parallel_all")
-        base = json.loads((destination / "parallel_all/summary.json").read_text())
-        summaries = [{**base, "branch_mode": "parallel", "head_mode": "all", "ranking_mode": "fusion"}]
+        base = json.loads((source_dir / winner / "summary.json").read_text())
+        reuse_baseline = base.get("checkpoint_selection_includes_initial", False)
+        summaries = []
+        if reuse_baseline:
+            shutil.copytree(source_dir / winner, destination / "parallel_all")
+            summaries.append({**base, "branch_mode": "parallel", "head_mode": "all", "ranking_mode": "fusion"})
         plan = {"source_sweep": source_dir.name, "selected_window": selection,
                 "signal_dates": window_plan["signal_dates"], "seed": 42, "max_epochs": epochs,
                 "branch_modes": ["parallel", "gru", "transformer"],
                 "head_modes": ["all", "return", "volatility", "ltr"],
+                "checkpoint_selection_includes_initial": True, "baseline_reused": reuse_baseline,
                 "test_evaluated": False,
                 "policies": {"all": "q/LTR rank fusion at w=0.5", "return": "higher predicted return first",
                              "volatility": "lower predicted volatility first", "ltr": "higher LTR score first"}}
@@ -237,8 +241,10 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
                 print(f"Downloaded {len(summaries)}/12: {result['name']} "
                       f"score={result['summary'].get('best_selection_score', result['summary']['best_validation_ndcg']):.6f}", flush=True)
 
-        run_stage([{"branch_mode": branch, "head_mode": "all", "horizon": horizon, "lookback": lookback}
-                   for branch in ("gru", "transformer")])
+        baseline_jobs = [] if reuse_baseline else [{"branch_mode": "parallel", "head_mode": "all",
+            "horizon": horizon, "lookback": lookback, "initialize_from": sources["parallel"]}]
+        run_stage(baseline_jobs + [{"branch_mode": branch, "head_mode": "all", "horizon": horizon, "lookback": lookback}
+                                  for branch in ("gru", "transformer")])
         sources.update({branch: f"{group_id}/{branch}_all/backbone_pretrained.pt" for branch in ("gru", "transformer")})
         run_stage([{"branch_mode": branch, "head_mode": head, "horizon": horizon, "lookback": lookback,
                     "initialize_from": sources[branch]}

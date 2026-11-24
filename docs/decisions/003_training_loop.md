@@ -1,9 +1,9 @@
 # Trainer và interface bàn giao dữ liệu validation
 
 `stock_ranking.training` điều phối huấn luyện qua các batch và epoch, dùng model
-và loss đã triển khai. Phần này chưa xây dựng feature, dataset, chia fold hoặc
-hậu xử lý ranking. README tiếp tục để trống.
-Validator concrete và hậu xử lý được bổ sung ở bước sau, xem
+và loss đã triển khai. Trainer nhận batch từ các adapter dữ liệu; việc tạo
+feature, dataset và chia fold nằm ngoài trainer. README tiếp tục để trống.
+Validator concrete dùng chung hậu xử lý với inference, xem
 [inference và validation](004_inference_and_validation.md).
 
 ## Interface cho teammate
@@ -18,14 +18,14 @@ từ 1. Có thể bọc DataLoader hoặc một danh sách batch; không tái s�
 đã cạn. Source chịu trách nhiệm split/purge và thứ tự batch; trainer không đọc
 file, shuffle ticker hoặc tự chia dữ liệu theo thời gian.
 
-`BaseValidator.evaluate(model)` trả `ValidationResult(final_ndcg, queries_used,
-top_k)`. Trainer đặt model ở eval và bọc lời gọi trong `torch.inference_mode()`.
+`BaseValidator.evaluate(model)` trả `ValidationResult` gồm NDCG, Rank IC, số query,
+K và metric chọn checkpoint. Trainer đặt model ở eval và bọc lời gọi trong `torch.inference_mode()`.
 Validator phải dùng tập validation và train-fold transforms, khôi phục dự báo,
 tính q, gộp rank và tính linear-gain NDCG@K theo cùng quy tắc inference. K phải
-khớp loss config; score phải hữu hạn trong [0,1] và có ít nhất một query dùng được.
-Không dùng test split để chọn epoch. Hiện chỉ có interface, chưa có validator
-concrete hoặc NDCG từ ranking cuối; điểm scripted trong test chỉ kiểm tra điều
-khiển early stopping, không phải kết quả thực nghiệm.
+khớp loss config; NDCG phải hữu hạn trong [0,1], Rank IC trong [-1,1] và có ít nhất
+một query dùng được. Không dùng test split để chọn epoch. `FinalRankingValidator`
+đã hiện thực quy tắc này; điểm scripted trong test chỉ kiểm tra điều khiển early
+stopping, không phải kết quả thực nghiệm.
 
 ## Train epoch và thống kê
 
@@ -47,16 +47,33 @@ ghi norm lớn nhất đo trước clipping trong epoch.
 
 ## Fit và khôi phục epoch tốt nhất
 
-`fit(source, validator)` đánh giá sau mỗi epoch. NDCG phải lớn hơn best score
-cộng `min_delta` mới được tính là cải thiện; bằng điểm không reset patience.
+`fit(source, validator, initial_validation=initial)` có thể nhận kết quả validation
+của chính trọng số hiện tại, cho phép chọn epoch 0 trước fine-tune. Experiment
+runner luôn truyền kết quả này và lưu checkpoint ban đầu trước optimizer step.
+Caller dùng trainer trực tiếp có thể bỏ đối số này nếu chỉ muốn xét các epoch đã train.
+
+Metric chọn checkpoint là `ValidationResult.score`: NDCG hoặc Spearman Rank IC
+theo validator. Mọi score lớn hơn best score đều cập nhật snapshot tốt nhất;
+bằng điểm giữ snapshot trước. `min_delta` chỉ áp dụng cho early stopping:
+patience theo dõi tiến triển giữa các epoch đã train, độc lập với epoch 0.
+Nhờ đó một lượt fine-tune đang hồi phục vẫn có thể tiếp tục dù chưa vượt baseline.
 Khi đủ patience hoặc đạt max_epochs, trainer khôi phục model và trạng thái AdamW
 của epoch tốt nhất từ snapshot trong bộ nhớ, xóa gradient và để model ở eval.
 `FitResult` trả lịch sử từng epoch, best epoch, best NDCG và cờ dừng sớm.
+`best_epoch` có thể bằng 0; history chỉ chứa các epoch train từ 1. Không lấy
+`history[best_epoch-1]` khi epoch 0 thắng. Rank IC và metric chọn model được trả
+trong `best_rank_ic` và `selection_metric`.
 
 Sau fit, gọi `save_checkpoint` với model đã chọn cùng transforms, cấu hình
 inference và manifest để lưu một file dùng lại khi dự báo. Xem
 [checkpoint sau huấn luyện](005_checkpoint.md). Chưa lưu trạng thái RNG/source
 để resume chính xác; việc khôi phục optimizer tốt nhất hiện chỉ ở bộ nhớ.
+
+Experiment runner lưu `best.pt` cho model được chọn, `best_finetuned.pt` cho
+epoch train tốt nhất, `initial_validation.json` cho baseline và các prediction
+CSV riêng để đối chiếu. Hai checkpoint dùng cùng định dạng tập trung hiện có.
+Model tại epoch 0 sau encoder pretraining vẫn có task head chưa được train;
+score validation tốt hơn ở một seed không chứng minh khả năng dự báo ổn định.
 
 ## Kiểm chứng
 
@@ -64,4 +81,5 @@ Integration test dùng model/loss thật với batch giả lập để kiểm tr
 tham số, clipping, skip batch không làm đổi tham số/trạng thái AdamW, query chỉ có
 relevance bằng nhau, phát hiện loss/gradient lỗi và tổng hợp theo số query. Điểm
 validation giả lập kiểm tra patience, min_delta, giới hạn epoch, K và khôi phục
-model/optimizer của đúng epoch tốt nhất. Chưa chạy huấn luyện trên dữ liệu thực.
+model/optimizer của đúng epoch tốt nhất, kể cả epoch 0. Kết quả train dữ liệu thực
+được lưu riêng trong thư mục artifacts của từng lượt chạy.

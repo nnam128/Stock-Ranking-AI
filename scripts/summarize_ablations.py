@@ -30,6 +30,8 @@ def summarize(directory):
             summary = json.loads((trial / "summary.json").read_text())
             if summary.get("selection_metric") != "rank_ic":
                 raise ValueError(f"Checkpoint was not selected by Rank IC: {name}")
+            if summary.get("checkpoint_selection_includes_initial", False) != plan.get("checkpoint_selection_includes_initial", False):
+                raise ValueError(f"Mixed checkpoint selection protocols: {name}")
             splits = json.loads((trial / "data/splits.json").read_text())
             for split in ("train", "validation"):
                 if splits[split]["signal_dates"] != plan["signal_dates"][split]:
@@ -74,7 +76,10 @@ def summarize(directory):
                          "random_ndcg_at_5": metric.random_ndcg_at_5.mean(),
                          "ndcg5_minus_random": metric.ndcg5_minus_random.mean(),
                          "initial_rank_ic": summary["initial_validation_rank_ic"],
-                         "finetune_delta_ic": metric.rank_ic.mean()-summary["initial_validation_rank_ic"],
+                         "selected_stage": summary.get("best_selection_stage", "finetuned"),
+                         "best_finetuned_rank_ic": summary.get("best_finetuned_rank_ic", summary["best_validation_rank_ic"]),
+                         "finetune_delta_ic": summary.get("best_finetuned_rank_ic", summary["best_validation_rank_ic"])
+                                               - summary["initial_validation_rank_ic"],
                          "parameters": summary["parameters"], "best_epoch": summary["best_epoch"],
                          "epochs_completed": summary["epochs_completed"], "checkpoint": name+"/best.pt"})
             records.extend(daily)

@@ -25,7 +25,7 @@ def audit(directory):
     data = load_ranking_data(ROOT / "configs/data/us_47_h5.json",
                              dataset_overrides={"horizon": window["horizon"], "lookback": window["lookback"]},
                              signal_dates=plan["signal_dates"])
-    records = []
+    records, checkpoint_count = [], 0
     for branch in plan["branch_modes"]:
         source_state = load_checkpoint(directory / f"{branch}_all/backbone_pretrained.pt").model.state_dict()
         for head in plan["head_modes"]:
@@ -38,7 +38,13 @@ def audit(directory):
             expected_heads = {"return", "log_volatility", "ranking"} if head == "all" else {
                 {"return": "return", "volatility": "log_volatility", "ltr": "ranking"}[head]}
             record = {"trial": name, "checks": {}}
-            for filename, prefix in (("backbone_pretrained.pt", "initial"), ("best.pt", "trained")):
+            has_finetuned = (trial / "best_finetuned.pt").is_file()
+            files = [("backbone_pretrained.pt", "initial"),
+                     ("best_finetuned.pt" if has_finetuned else "best.pt", "trained")]
+            if has_finetuned:
+                files.append(("best.pt", "selected"))
+            for filename, prefix in files:
+                checkpoint_count += 1
                 checkpoint = load_checkpoint(trial / filename, map_location="cpu")
                 model = checkpoint.model
                 if prefix == "initial" and head != "all":
@@ -63,8 +69,10 @@ def audit(directory):
                     raise ValueError(f"Fold artifacts mismatch: {name}/{filename}")
                 validation = FinalRankingValidator(data.validation_source(), checkpoint.postprocessor,
                                                     selection_metric="rank_ic").evaluate(model)
-                ic_key = "initial_validation_rank_ic" if prefix == "initial" else "best_validation_rank_ic"
-                ndcg_key = "initial_validation_ndcg" if prefix == "initial" else "best_validation_ndcg"
+                ic_key = ("initial_validation_rank_ic" if prefix == "initial" else
+                          "best_finetuned_rank_ic" if prefix == "trained" and has_finetuned else "best_validation_rank_ic")
+                ndcg_key = ("initial_validation_ndcg" if prefix == "initial" else
+                            "best_finetuned_ndcg" if prefix == "trained" and has_finetuned else "best_validation_ndcg")
                 ic_error = abs(validation.rank_ic-summary[ic_key])
                 ndcg_error = abs(validation.final_ndcg-summary[ndcg_key])
                 # Tiny CPU/GPU forward differences can swap nearly tied stocks;
@@ -85,14 +93,16 @@ def audit(directory):
                                 "parameter_count": True, "fold_transforms": True,
                                 "shared_initial_weights": True}
             record["finetune_delta_ic"] = record["trained"]["rank_ic"]-record["initial"]["rank_ic"]
+            record["checkpoint_selection_includes_initial"] = summary.get("checkpoint_selection_includes_initial", False)
             record["train_validation_ic_gap"] = record["in_sample_train"]["rank_ic"]-record["trained"]["rank_ic"]
             records.append(record)
             print(f"Verified {name}: initial={record['initial']['rank_ic']:+.5f} "
                   f"trained={record['trained']['rank_ic']:+.5f} "
                   f"train={record['in_sample_train']['rank_ic']:+.5f}", flush=True)
-    report = {"trials_verified": len(records), "checkpoints_verified": len(records)*2,
+    report = {"trials_verified": len(records), "checkpoints_verified": checkpoint_count,
               "scope": "CPU inference on matched validation and in-sample train diagnostics; no training, no test evaluation",
-              "epoch_zero_excluded_from_training_selection": True,
+              "epoch_zero_excluded_from_training_selection": all(
+                  not record["checkpoint_selection_includes_initial"] for record in records),
               "cpu_gpu_metric_absolute_tolerance": .001,
               "initial_head_weights": "Untrained task heads after encoder-only reconstruction pretraining",
               "finetune_regressions": sum(record["finetune_delta_ic"] < 0 for record in records),
