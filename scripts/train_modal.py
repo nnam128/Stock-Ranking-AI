@@ -23,6 +23,7 @@ EXPERIMENTS = {
 }
 SWEEP_CONFIG = "configs/experiments/us47_window_sweep.json"
 IMPROVEMENT_CONFIG = "configs/experiments/us47_improvement_search.json"
+FOLD2022_CONFIG = "configs/data/us_47_fold2022.json"
 volume = modal.Volume.from_name("stock-ranking-training-runs", create_if_missing=True)
 image = (
     modal.Image.debian_slim(python_version="3.11")
@@ -34,7 +35,7 @@ image = (
     .add_local_file(ROOT / "pyproject.toml", str(REMOTE / "pyproject.toml"))
 )
 for relative in (
-    *EXPERIMENTS.values(), SWEEP_CONFIG, IMPROVEMENT_CONFIG, "configs/data/us_47_h5.json",
+    *EXPERIMENTS.values(), SWEEP_CONFIG, IMPROVEMENT_CONFIG, FOLD2022_CONFIG, "configs/data/us_47_h5.json",
     "data/processed/features/US_features.parquet",
     "data/processed/features/feature_manifest.json", "data/interim/US_cleaned.parquet",
 ):
@@ -123,7 +124,7 @@ def train_ablation(group_id: str, job: dict, signal_dates: dict, epochs: int,
                                  head_mode=job["head_mode"], initialize_from=initialize_from,
                                  training_overrides=job.get("training_overrides"),
                                  **{key: job[key] for key in ("model_overrides", "loss_overrides", "ranking_mode_override",
-                                     "selection_metric_override", "seed_override", "initialization_scope", "use_pretraining")
+                                     "selection_metric_override", "seed_override", "initialization_scope", "use_pretraining", "data_config_override")
                                     if key in job})
     finally:
         volume.commit()
@@ -162,23 +163,25 @@ def _download(remote_prefix, filenames, destination, archive_name=None):
 @app.local_entrypoint()
 def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "pilot", sweep: bool = False,
           ablation_from: str = "", reuse_sweep: str = "", finetune_from: str = "",
-          improve_from: str = "", replicate_from: str = ""):
+          improve_from: str = "", replicate_from: str = "", validate_from: str = "", search_top_k: int = 5):
     if not 1 <= epochs <= 50:
         raise ValueError("epochs must be between 1 and 50")
     if variant not in EXPERIMENTS:
         raise ValueError(f"variant must be one of {tuple(EXPERIMENTS)}")
-    if sum((bool(sweep), bool(ablation_from), bool(finetune_from), bool(improve_from), bool(replicate_from))) > 1:
+    if search_top_k not in (5, 10):
+        raise ValueError("search_top_k must be 5 or 10")
+    if sum((bool(sweep), bool(ablation_from), bool(finetune_from), bool(improve_from), bool(replicate_from), bool(validate_from))) > 1:
         raise ValueError("Choose one experiment group")
     suffix = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:6]
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     source_hashes = {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
                      for p in (ROOT / "src/stock_ranking").rglob("*.py")}
-    for relative in (*EXPERIMENTS.values(), SWEEP_CONFIG, IMPROVEMENT_CONFIG, "configs/data/us_47_h5.json"):
+    for relative in (*EXPERIMENTS.values(), SWEEP_CONFIG, IMPROVEMENT_CONFIG, FOLD2022_CONFIG, "configs/data/us_47_h5.json"):
         source_hashes[relative] = hashlib.sha256((ROOT / relative).read_bytes()).hexdigest()
     destination = Path(output_dir)
     if not destination.is_absolute():
         destination = ROOT / destination
-    if improve_from or replicate_from:
+    if improve_from or replicate_from or validate_from:
         sys.path.insert(0, str(ROOT / "src"))
         from stock_ranking.training.improvement import improvement_jobs, replication_jobs
 
@@ -190,16 +193,37 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
             jobs = improvement_jobs(ROOT / IMPROVEMENT_CONFIG, source_sweep=source_dir.name, selected_window=selection)
             plan = {"stage": "screening", "source_sweep": source_dir.name, "selected_window": selection,
                     "signal_dates": signal_dates, "jobs": jobs}
-        else:
+        elif replicate_from:
             source_dir = Path(replicate_from).resolve()
             parent = json.loads((source_dir / "improvement_plan.json").read_text())
             selection = json.loads((source_dir / "screening_selection.json").read_text())
-            jobs = replication_jobs(parent["jobs"], selection["replicate_candidates"], search["replication_seeds"])
+            candidates = selection.get("replicate_candidates_by_metric", {}).get(f"ndcg_at_{search_top_k}", selection["replicate_candidates"])
+            jobs = replication_jobs(parent["jobs"], candidates, search["replication_seeds"])
             plan = {**parent, "stage": "replication", "source_screening": source_dir.name, "jobs": jobs}
-        group_id = "us47-improve-"+("replicate-" if replicate_from else "")+suffix
+        else:
+            from copy import deepcopy
+            import pandas as pd
+            source_dir = Path(validate_from).resolve()
+            parent = json.loads((source_dir / "improvement_plan.json").read_text())
+            comparison = pd.read_csv(source_dir / "replication_comparison.csv").sort_values(f"ndcg_at_{search_top_k}", ascending=False)
+            candidates = list(dict.fromkeys([comparison.iloc[0].candidate, "return_direct"]))
+            templates = {job["candidate"]: job for job in parent["jobs"]}
+            jobs = []
+            for candidate in candidates:
+                for seed in (42, 7):
+                    job = deepcopy(templates[candidate])
+                    job.update(name=f"{candidate}_fold2022_seed{seed}", seed_override=seed,
+                               initialize_from=None, initialization_scope="all", data_config_override=FOLD2022_CONFIG)
+                    jobs.append(job)
+            plan = {**parent, "stage": "temporal_validation", "source_replication": source_dir.name,
+                    "signal_dates": None, "jobs": jobs, "data_config": FOLD2022_CONFIG,
+                    "validation_seeds": [42, 7], "initialization": "Fresh training/pretraining on 2020-2021 only; validate 2022"}
+        group_id = "us47-improve-"+("replicate-" if replicate_from else "timefold-" if validate_from else "")+suffix
         destination /= group_id
         destination.mkdir(parents=True, exist_ok=False)
-        plan.update(source_revision=revision, max_epochs=epochs, primary_metric="ndcg_at_5",
+        for job in jobs:
+            job["dataset_overrides"]["top_k"] = search_top_k
+        plan.update(source_revision=revision, max_epochs=epochs, primary_metric=f"ndcg_at_{search_top_k}",
                     test_evaluated=False, checkpoint_selection_includes_initial=True)
         (destination / "improvement_plan.json").write_text(json.dumps(plan, indent=2)+"\n")
         summaries = []
@@ -209,7 +233,7 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
             summaries.append(result["summary"])
             (destination / "improvement_results.json").write_text(json.dumps(summaries, indent=2)+"\n")
             print(f"Downloaded {len(summaries)}/{len(jobs)}: {result['name']} "
-                  f"epoch={result['summary']['best_epoch']} NDCG@5={result['summary']['best_selection_score']:.6f}", flush=True)
+                  f"epoch={result['summary']['best_epoch']} NDCG@{search_top_k}={result['summary']['best_selection_score']:.6f}", flush=True)
         print("Downloaded improvement experiments to", destination)
         return
     if finetune_from:

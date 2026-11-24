@@ -28,11 +28,13 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
                    max_epochs=None, persist=None, dataset_overrides=None, signal_dates=None,
                    branch_mode="parallel", head_mode="all", initialize_from=None, training_overrides=None,
                    model_overrides=None, loss_overrides=None, ranking_mode_override=None,
-                   selection_metric_override=None, seed_override=None, initialization_scope="all", use_pretraining=True):
+                   selection_metric_override=None, seed_override=None, initialization_scope="all", use_pretraining=True,
+                   data_config_override=None):
     """Do not evaluate test/reserve; persist() can commit a remote Volume."""
     config_path = Path(config_path).resolve()
     root = next(p for p in config_path.parents if (p / "pyproject.toml").is_file())
     config = json.loads(config_path.read_text())
+    data_relative = data_config_override or config["data_config"]
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=False)
     seed = config["seed"] if seed_override is None else seed_override
@@ -51,10 +53,10 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         torch.backends.cudnn.deterministic = True
     started = time.monotonic()
     if dataset_overrides or signal_dates is not None:
-        data = load_ranking_data(root / config["data_config"], dataset_overrides=dataset_overrides,
+        data = load_ranking_data(root / data_relative, dataset_overrides=dataset_overrides,
                                  signal_dates=signal_dates)
     else:
-        data = load_ranking_data(root / config["data_config"])
+        data = load_ranking_data(root / data_relative)
     if not len(data.datasets["validation"]):
         raise ValueError("Validation must contain usable queries")
     data.save_artifacts(output / "data")
@@ -90,11 +92,12 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
                                  data.feature_schema)
     source_hash = hashlib.sha256()
     source_files = sorted((root / "src/stock_ranking").rglob("*.py"))
-    source_files += [config_path, root / config["data_config"], root / "pyproject.toml"]
+    source_files += [config_path, root / data_relative, root / "pyproject.toml"]
     for path in source_files:
         source_hash.update(str(path.relative_to(root)).encode()+b"\0"+path.read_bytes())
     resolved = {
         "name": config["name"], "seed": seed, "source_revision": source_revision,
+        "data_config": data_relative,
         "branch_mode": branch_mode, "head_mode": head_mode, "ranking_mode": ranking_mode,
         "selection_metric": selection_metric,
         "checkpoint_selection_includes_initial": True,
