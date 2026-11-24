@@ -33,6 +33,19 @@ stopping, không phải kết quả thực nghiệm.
 mặc định pilot trong proposal: learning rate 3e-4, weight decay 1e-4, clip norm 1,
 tối đa 50 epoch và patience 8. Các giá trị được cấu hình lại khi khởi tạo.
 
+`encoder_warmup_epochs` cho phép train fusion/task heads trước khi mở hai encoder.
+Trong warm-up, encoder tắt gradient và ở eval mode; AdamW không tạo state hoặc
+áp dụng weight decay lên encoder. Khi mở encoder, patience bắt đầu lại cho giai
+đoạn mới. `freeze_encoders=True` giữ encoder cố định suốt lượt train và không
+dùng đồng thời với warm-up. Nếu gọi `train_epoch` trực tiếp, truyền `epoch` để
+áp dụng đúng lịch; `fit` tự quản lý giá trị này.
+
+Experiment runner có thể đổi model/loss/training qua overrides được ghi vào
+`experiment.json`. `initialization_scope="encoders"` chỉ nạp encoder pretrained,
+giữ fusion/head khởi tạo theo seed mới; seed đồng thời điều khiển Torch và source
+shuffle. Chế độ này kiểm tra biến động khởi tạo head/shuffle trên encoder cố định,
+không tương đương pretrain encoder độc lập ở từng seed.
+
 `train_epoch(batches)` đặt train mode, xóa gradient mỗi batch, chạy forward/loss,
 backward, clip global gradient norm rồi optimizer step. Batch không có query
 dùng được ở bất kỳ task đang bật nào được bỏ optimizer step, kể cả weight decay.
@@ -74,6 +87,11 @@ epoch train tốt nhất, `initial_validation.json` cho baseline và các predic
 CSV riêng để đối chiếu. Hai checkpoint dùng cùng định dạng tập trung hiện có.
 Model tại epoch 0 sau encoder pretraining vẫn có task head chưa được train;
 score validation tốt hơn ở một seed không chứng minh khả năng dự báo ổn định.
+
+Modal retry tái sử dụng lượt đã có `summary.json`. Nếu worker để lại một lượt
+chưa hoàn tất, artifact cũ được đổi tên sang thư mục `-incomplete-...` trước khi
+train lại từ đầu. Đây không phải resume optimizer/RNG. `--resume-from` tiếp tục
+nhóm thí nghiệm và bỏ qua các lượt đã tải hoàn chỉnh về local.
 
 ## Kiểm chứng
 

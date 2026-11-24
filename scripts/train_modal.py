@@ -108,11 +108,19 @@ def train_ablation(group_id: str, job: dict, signal_dates: dict, epochs: int,
     _verify_sources(source_hashes)
     import torch
     from stock_ranking.training.experiment import run_experiment
+    from stock_ranking.training.run_artifacts import recover_experiment_output
 
     torch.set_num_threads(2)
     volume.reload()
     name = job.get("name", f"{job['branch_mode']}_{job['head_mode']}")
     path = RUNS / group_id / name
+    completed, backup = recover_experiment_output(path)
+    if completed is not None:
+        files = _bundle(path)
+        return {"name": name, "summary": completed, "files": files, "archive": "artifacts.zip"}
+    if backup is not None:
+        print(f"Preserved incomplete attempt at {backup}; restarting {name}", flush=True)
+        volume.commit()
     initialize_from = RUNS / job["initialize_from"] if job.get("initialize_from") else None
     print(f"Starting ablation {name}", flush=True)
     try:
@@ -164,14 +172,14 @@ def _download(remote_prefix, filenames, destination, archive_name=None):
 def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "pilot", sweep: bool = False,
           ablation_from: str = "", reuse_sweep: str = "", finetune_from: str = "",
           improve_from: str = "", replicate_from: str = "", validate_from: str = "", search_top_k: int = 5,
-          job_plan: str = ""):
+          job_plan: str = "", resume_from: str = ""):
     if not 1 <= epochs <= 50:
         raise ValueError("epochs must be between 1 and 50")
     if variant not in EXPERIMENTS:
         raise ValueError(f"variant must be one of {tuple(EXPERIMENTS)}")
     if search_top_k not in (5, 10):
         raise ValueError("search_top_k must be 5 or 10")
-    if sum((bool(sweep), bool(ablation_from), bool(finetune_from), bool(improve_from), bool(replicate_from), bool(validate_from), bool(job_plan))) > 1:
+    if sum((bool(sweep), bool(ablation_from), bool(finetune_from), bool(improve_from), bool(replicate_from), bool(validate_from), bool(job_plan), bool(resume_from))) > 1:
         raise ValueError("Choose one experiment group")
     suffix = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")+"-"+uuid.uuid4().hex[:6]
     revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
@@ -182,12 +190,19 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
     destination = Path(output_dir)
     if not destination.is_absolute():
         destination = ROOT / destination
-    if improve_from or replicate_from or validate_from or job_plan:
+    if improve_from or replicate_from or validate_from or job_plan or resume_from:
         sys.path.insert(0, str(ROOT / "src"))
         from stock_ranking.training.improvement import improvement_jobs, replication_jobs
 
         search = json.loads((ROOT / IMPROVEMENT_CONFIG).read_text())
-        if job_plan:
+        if resume_from:
+            source_dir = Path(resume_from).resolve()
+            plan = json.loads((source_dir / "improvement_plan.json").read_text())
+            plan.setdefault("original_source_revision", plan["source_revision"])
+            jobs = plan["jobs"]
+            search_top_k = int(plan["primary_metric"].rsplit("_", 1)[-1])
+            plan.setdefault("recovery_revisions", []).append(revision)
+        elif job_plan:
             plan = json.loads(Path(job_plan).read_text())
             jobs = plan["jobs"]
         elif improve_from:
@@ -222,17 +237,25 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
             plan = {**parent, "stage": "temporal_validation", "source_replication": source_dir.name,
                     "signal_dates": None, "jobs": jobs, "data_config": FOLD2022_CONFIG,
                     "validation_seeds": [42, 7], "initialization": "Fresh training/pretraining on 2020-2021 only; validate 2022"}
-        group_id = "us47-improve-"+("replicate-" if replicate_from else "timefold-" if validate_from else "custom-" if job_plan else "")+suffix
-        destination /= group_id
-        destination.mkdir(parents=True, exist_ok=False)
+        group_id = source_dir.name if resume_from else "us47-improve-"+("replicate-" if replicate_from else "timefold-" if validate_from else "custom-" if job_plan else "")+suffix
+        if resume_from:
+            destination = source_dir
+        else:
+            destination /= group_id
+            destination.mkdir(parents=True, exist_ok=False)
         for job in jobs:
             job["dataset_overrides"]["top_k"] = search_top_k
         plan.update(source_revision=revision, max_epochs=epochs, primary_metric=f"ndcg_at_{search_top_k}",
                     test_evaluated=False, checkpoint_selection_includes_initial=True)
         (destination / "improvement_plan.json").write_text(json.dumps(plan, indent=2)+"\n")
-        summaries = []
-        arguments = [(group_id, job, plan["signal_dates"], epochs, revision, source_hashes) for job in jobs]
+        summaries = [json.loads((destination / job["name"] / "summary.json").read_text()) for job in jobs
+                     if (destination / job["name"] / "summary.json").is_file()]
+        pending = [job for job in jobs if not (destination / job["name"] / "summary.json").is_file()]
+        arguments = [(group_id, job, plan["signal_dates"], epochs, revision, source_hashes) for job in pending]
         for result in train_ablation.starmap(arguments, order_outputs=False):
+            partial = destination / result["name"]
+            if partial.exists():
+                partial.rename(partial.with_name(partial.name+"-incomplete-"+uuid.uuid4().hex[:8]))
             _download(f"{group_id}/{result['name']}", result["files"], destination / result["name"], result.get("archive"))
             summaries.append(result["summary"])
             (destination / "improvement_results.json").write_text(json.dumps(summaries, indent=2)+"\n")
