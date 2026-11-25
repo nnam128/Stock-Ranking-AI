@@ -1,5 +1,5 @@
 \section{Model Architecture and Final Configuration}
-\label{sec: model}
+\label{sec:model}
 \subsection{Parallel Encoders}
 The final network is \texttt{MultitaskRankingModel} in \texttt{parallel} mode.
 A shared GRU reads the 20 chronological feature vectors for each ticker. It
@@ -32,11 +32,11 @@ meaning to an arbitrary ticker-array position.
 \draw[flow] (f)--(h);\draw[flow] (h)--(o);
 \end{tikzpicture}
 \caption{Final model and downstream portfolio. Both encoders serve the return head.}
-\label{fig: final-architecture}
+\label{fig:final-architecture}
 \end{figure}
 
 \subsection{Fusion and Return Head}
-For ticker $i $, the encoder outputs are fused as
+For ticker $ i $, the encoder outputs are fused as
 \begin{equation}
  u_i=\operatorname{Dropout}\!\left(\operatorname{GELU}\!
  \left(W_f[\operatorname{LN}_t(e_i^{(t)});\operatorname{LN}_c(e_i^{(c)})]+b_f\right)\right).
@@ -57,6 +57,6 @@ its prediction task, not removal of the Transformer branch.
 The framework also supports independent log-volatility and LTR heads sharing
 the fused representation, and GRU-only/Transformer-only modes that physically
 omit the unused encoder. Output fusion instead combines ranks from independent
-networks, as tested in Section \ref{sec: experiments}. These are experimental
+networks, as tested in Section \ref{sec:experiments}. These are experimental
 configurations. The final model remains the parallel return-only network;
-Appendix \ref{app: config} records its configuration and checkpoint identity.
+Appendix \ref{app:config} records its configuration and checkpoint identity.

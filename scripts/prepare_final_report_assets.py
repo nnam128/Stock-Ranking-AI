@@ -45,12 +45,17 @@ def tex(value):
     return str(value).replace("\\", r"\textbackslash{}").replace("&", r"\&").replace("%", r"\%").replace("_", r"\_").replace("#", r"\#")
 
 
-def table(name, columns, rows):
-    align = "Y"+"r"*(len(columns)-1)
+def table(name, columns, rows, *, align=None, highlight_rows=()):
+    align = align or "Y"+"r"*(len(columns)-1)
     content = [r"\begingroup\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.16}",
+               r"\rowcolors{2}{blue!3}{white}",
                r"\begin{tabularx}{\linewidth}{@{}"+align+r"@{}}", r"\toprule",
+               r"\rowcolor{blue!12}",
                " & ".join(r"\textbf{"+tex(x)+"}" for x in columns)+r" \\", r"\midrule"]
-    content.extend(" & ".join(tex(x) for x in row)+r" \\" for row in rows)
+    for index, row in enumerate(rows):
+        if index in highlight_rows:
+            content.append(r"\rowcolor{teal!12}")
+        content.append(" & ".join(tex(x) for x in row)+r" \\")
     content += [r"\bottomrule", r"\end{tabularx}\endgroup", ""]
     (LATEX / "tables" / (name+".tex")).write_text("\n".join(content))
 
@@ -77,7 +82,9 @@ def prepare():
                             for key in final["dataset"]["feature_ids"]])
     catalog.to_csv(REPORT / "evidence/final_feature_catalog.csv", index=False)
     # Feature catalog is a longtable rather than a float so it can span pages.
-    lines = [r"\small", r"\begin{longtable}{@{}llp{9cm}@{}}", r"\toprule ID & Branch & Feature name \\", r"\midrule\endhead"]
+    lines = [r"\small", r"\begin{longtable}{@{}llp{9cm}@{}}",
+             r"\caption{Ordered final input schema: 10 temporal and 37 snapshot features.}\label{tab:feature-catalog}\\",
+             r"\toprule ID & Branch & Feature name \\", r"\midrule\endhead"]
     lines += [f"{tex(row.feature_id)} & {row.branch} & {tex(row['name'])} \\\\" for _, row in catalog.iterrows()]
     lines += [r"\bottomrule\end{longtable}", r"\normalsize"]
     (LATEX / "tables/feature_catalog.tex").write_text("\n".join(lines)+"\n")
@@ -183,6 +190,9 @@ def prepare():
            ["Full q Spearman IC, reference labels", f"{selection['rank_ic']:+.5f}", "0"],
            ["q Spearman IC@10, reference labels", f"{selection['ic_at_10']:+.5f}", "0"]])
     draw(window, ablation, feature_ci, phases, random_root, base, real, equal5)
+    from report_experiment_gallery import prepare_gallery
+    source("scripts/report_experiment_gallery.py")
+    prepare_gallery(ROOT, REPORT, LATEX, csv, table, source)
     (REPORT / "evidence_manifest.json").write_text(json.dumps({
         "source_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "generator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),

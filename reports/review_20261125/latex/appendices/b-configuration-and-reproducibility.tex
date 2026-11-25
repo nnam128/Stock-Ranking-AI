@@ -1,5 +1,5 @@
 \section{Final Configuration and Reproduction}
-\label{app: config}
+\label{app:config}
 \subsection{Neural Configuration}
 \begin{verbatim}
 temporal_features: 10
@@ -16,9 +16,9 @@ head_hidden_sizes: [[64, 32]]
 dropout: 0.1
 \end{verbatim}
 The runtime branch mode is \texttt{parallel}; parameters 598,017; seed 7.
-Data uses lookback 20, horizon 20, batch 32, and the 20 tickers in Section \ref{sec: data}.
+Data uses lookback 20, horizon 20, batch 32, and the 20 tickers in Section \ref{sec:data}.
 Training uses ordinary Huber($\delta=1$), AdamW encoder LR3e-5/fusion-head
-LR3e-4, weight decay 1e-4, gradient norm 1, max 20/patience 5, and $q $ NDCG@10
+LR3e-4, weight decay 1e-4, gradient norm 1, max 20/patience 5, and $ q $ NDCG@10
 selection. The chosen SSL/supervised epochs are 18/10. Full machine-readable
 settings are in \path{configs/final/us47_ndcg64_top5_rank.json} and the copied
 \path{evidence/final_model_config.json} beside this report's source.

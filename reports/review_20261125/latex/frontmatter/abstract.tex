@@ -8,10 +8,10 @@ head. It receives 47 features for 20 US stocks, uses a 20-session lookback and
 20-session prediction horizon, and is trained on 2020--2022 data with
 validation-based checkpoint selection in 2023.
 
-The empirical study includes horizon/lookback selection,12 encoder/head
+The empirical study includes scratch/SSL and fine-tuning protocols, seed and learning-rate sensitivity, horizon/lookback selection, 12 encoder/head
 ablations, output-level fusion, training-objective adaptations, and 16 additional
 OHLCV/rank-input runs. The finalized checkpoint achieves validation
-$q $ NDCG@10 of 0.6402, compared with an expected random-order score of 0.6092.
+$ q $ NDCG@10 of 0.6402, compared with an expected random-order score of 0.6092.
 The retained block-bootstrap interval for the difference includes zero, so the
 ranking evidence alone does not establish a reliable advantage over randomness.
 

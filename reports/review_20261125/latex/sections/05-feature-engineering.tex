@@ -1,5 +1,5 @@
 \section{Feature Engineering and Input Ablation}
-\label{sec: features}
+\label{sec:features}
 \subsection{Final 47-feature Input}
 The temporal branch receives T01--T10: 1/5/20-session log returns,20-session
 volatility, log traded value, volume ratio, distance from MA20, intraday range,
@@ -7,7 +7,7 @@ candle body, and 20-session drawdown. The snapshot branch receives C01--C10,
 G01--G02, and 25 selected U-type features. They cover scaled or relative
 returns/risk/activity, market and sector context, breadth/dispersion, technical
 indicators, market capitalization, and earnings yield. The exact ordered
-catalog appears in Appendix \ref{app: features}.
+catalog appears in Appendix \ref{app:features}.
 
 Raw OHLCV columns can exist in the feature Parquet without belonging to the
 model tensor. The final 47 inputs are derived features; they do not include
@@ -31,7 +31,7 @@ R01--R10 are current-date percentile ranks of T01--T10 among valid peers:
 \end{equation}
 A singleton has value 0.5; constant ties also yield 0.5. Invalid peers are
 excluded and their own rank remains missing. All new inputs undergo training-only
-model z-scoring. No future-return or $q $ rank is used as an input.
+model z-scoring. No future-return or $ q $ rank is used as an input.
 
 Each variant starts from the same original 47-feature SSL checkpoint for its
 fold/seed. Only the GRU input matrix and/or snapshot projection is widened;
@@ -42,14 +42,14 @@ warm-start protocol; it is not additional SSL pretraining on the new channels.
 \subsection{Results of 16 Feature-input Runs}
 Four variants are compared over validation 2022/2023 and seeds 7/42, with
 matched 655/404 train-query sets and 229/230 labeled validation dates. The rule
-chooses the largest mean $q $ NDCG@10 across four runs, breaking ties toward fewer
+chooses the largest mean $ q $ NDCG@10 across four runs, breaking ties toward fewer
 features. The baseline wins this rule. Portfolio columns below are means of
 two independently backtested seeds within each year, not ensemble returns.
 
 \begin{table}[htbp]
-\centering\input{tables/feature_ablation}
+\centering \input{tables/feature_ablation}
 \caption{Input ablation: four-run ranking means and two-seed annual return means.}
-\label{tab: feature-ablation}
+\label{tab:feature-ablation}
 \end{table}
 Rank inputs improve historical portfolio returns in both years but do not
 increase the prioritized ranking metric. OHLCV raises 2023 portfolio returns

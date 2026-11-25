@@ -3,6 +3,19 @@
 Report viết bằng tiếng Anh theo mẫu hiện có của nhóm. Đây là bản để bạn và
 teammate kiểm tra, chưa thay thế bản report cũ và chưa được push.
 
+Bản cập nhật trực quan có 13 hình và 29 bảng, thêm trang **Results at a Glance**, bảng có đánh dấu
+đối chứng, đường học theo epoch và các panel so sánh có cùng điều kiện.
+Nên bắt đầu ở trang tổng quan rồi đọc chương thí nghiệm theo nhóm:
+
+- **Mục 7.5:** reconstruction loss, supervised Huber loss, validation NDCG/IC
+  cho seed7/42. Epoch0 có task head chưa được train, chỉ là diagnostic.
+- **Mục 9.5–9.6:** scratch/pretrain, frozen/joint/warmup, LR giảm10 lần,
+  seed7/42/99; tách nhóm596 và655 query train.
+- **Mục 9.7–9.8:** trọng số loss volatility0,1/0,25/1; return-ranking0/0,1/0,3;
+  control/EMA/SWA/tail2 trên cả hai seed và hai năm.
+- **Mục 9.9 và10.8:** alpha fusion, tỷ trọng đầu tư theo rank và các policy
+  buffer/inverse-volatility/minimum-variance. Các loại trọng số này khác vai trò.
+
 Các mục nên đọc trước:
 
 - **Mục 6–8:** model final có cả GRU và Transformer, một return head; 47 feature,

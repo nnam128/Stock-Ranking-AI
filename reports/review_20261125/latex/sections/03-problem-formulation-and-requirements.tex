@@ -1,36 +1,36 @@
 \section{Problem Formulation and Prediction Timeline}
-\label{sec: problem}
+\label{sec:problem}
 \subsection{Queries and Information Cutoff}
-One query contains the 20 eligible tickers at a signal date $t $, after that
-session's close. Features may use observations through $t $; orders first execute
+One query contains the 20 eligible tickers at a signal date $ t $, after that
+session's close. Features may use observations through $ t $; orders first execute
 at the next session's adjusted open. Ticker identities, dates, and feature
 order are metadata separate from the numerical tensors. A ticker position in
 one branch must correspond to the same ticker in the other branch.
 
-Let $P^*_{t,i}$ be the adjusted-open proxy used by both labels and backtesting:
+Let $ P^*_{t,i}$ be the adjusted-open proxy used by both labels and backtesting:
 \begin{equation}
  P^*_{t,i}=O_{t,i}\frac{\operatorname{AdjClose}_{t,i}}{\operatorname{Close}_{t,i}}.
- \label{eq: adjusted-open}
+ \label{eq:adjusted-open}
 \end{equation}
 This gives consistency with stored adjusted prices. It is not a ledger of
 unadjusted shares with separate corporate-action cash flows.
 
 \subsection{Targets and Label Availability}
-For horizon $h $, the return target and its realized risk are
+For horizon $ h $, the return target and its realized risk are
 \begin{align}
  r^{(h)}_{t,i}&=\log(P^*_{t+h+1,i}/P^*_{t+1,i}),\\
  g_{t,i,j}&=\log(P^*_{t+j+1,i}/P^*_{t+j,i}),\quad j=1,\ldots,h,\\
  v^{(h)}_{t,i}&=\sqrt{h}\,\operatorname{std}(g_{t,i,1},\ldots,g_{t,i,h};\mathrm{ddof}=1),\\
  q_{t,i}&=\frac{r^{(h)}_{t,i}-r_f^{(h)}}{\max(v^{(h)}_{t,i},v_{\mathrm{floor}})}.
- \label{eq: targets}
+ \label{eq:targets}
 \end{align}
-The final horizon is 20 sessions and $r_f^{(h)}=0$. The denominator floor is
+The final horizon is 20 sessions and $ r_f^{(h)}=0$. The denominator floor is
 the fifth percentile of usable train volatility, bounded below by epsilon.
 It is frozen with the fold. Relevance is
-$y_{t,i}=\operatorname{denseRank}_{\uparrow}(q_{t,i})-1$: higher $q $ has higher
+$ y_{t,i}=\operatorname{denseRank}_{\uparrow}(q_{t,i})-1$: higher $ q $ has higher
 integer gain and exact ties share gain.
 
-The entry date is $t+1$ and label end is $t+h+1$. A sample without a complete
+The entry date is $ t+1$ and label end is $ t+h+1$. A sample without a complete
 future price window cannot supply a regression/ranking label. This restriction
 does not decide whether the stock can supply a model input or prediction.
 Validation labels crossing a split boundary are purged; inference does not
@@ -43,7 +43,7 @@ The final inputs are
  X^{\mathrm{snap}}\in\mathbb{R}^{B\times20\times37},\quad
  M\in\{0,1\}^{B\times20}.
 \end{equation}
-Input validity $M $ is independent of task masks. Numerical values at invalid
+Input validity $ M $ is independent of task masks. Numerical values at invalid
 positions are cleared before neural computation; invalid stocks are masked
 from attention. Each enabled head emits one scalar per stock. The final
 return output has shape $[B,20,1]$. Sorting, target inverse transformation, and

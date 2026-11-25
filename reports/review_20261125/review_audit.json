@@ -1,16 +1,21 @@
 {
   "status": "verified",
-  "pdf_pages": 29,
-  "pdf_sha256": "2f9af0b19f009fe718c9104e318f4b09607427c5d77a5515a86a897c0a92bea8",
-  "source_archive_sha256": "1e9e23db814ab08de9900c464d4eea4627c85bc6e264662a04d5d20df0714a6d",
-  "source_files_hashes_verified": 65,
+  "pdf_pages": 39,
+  "pdf_sha256": "72b4c47162b42d37d351db3940fc0e310436d0059d2067fc141da090d8c2464a",
+  "source_archive_sha256": "cc5c64102eb654098506e5156ed28061a99e57accf84d33256df6ac87b2b485f",
+  "source_files_hashes_verified": 97,
   "compiled_from_extracted_zip": true,
   "extracted_zip_pdf_text_identical": true,
   "unresolved_references": false,
-  "visual_review": "All-page contact sheets and full-size architecture, ablation, portfolio, random, phase and feature pages inspected. Overlapping chart ticks corrected.",
+  "visual_review": "All39 pages reviewed in contact sheets; full-size overview, learning, capacity/LR, seeds, loss weights and allocation spreads checked; updated pages rendered again at completion.",
   "latex_overfull_boxes": false,
   "root_readme_bytes": 0,
   "old_report_pdf_sha256": "37524449161e713c62b77c12419e9d225bacc17800ca0919b505ecd3ef8d1a7f",
   "model_or_strategy_changed": false,
-  "new_training_or_backtest": false
+  "new_training_or_backtest": false,
+  "completion_date": "2026-11-26",
+  "revision": "visual experiment report",
+  "figure_count": 13,
+  "table_count": 29,
+  "experiment_source_hashes_verified": 62
 }

@@ -1,5 +1,5 @@
 \section{Inference and Investment Strategy}
-\label{sec: strategy}
+\label{sec:strategy}
 \subsection{Frozen Inference}
 The predictor restores the checkpoint and validates the feature schema, order,
 lookback, ticker alignment, and saved transformations. It runs in evaluation
@@ -10,23 +10,23 @@ There is no annual retraining, scaler refitting, or checkpoint reselection
 within the final 2024--August 2026 continuous evaluation.
 
 \subsection{Final Top 5 Rank-weighted Policy}
-Let $\pi_t(k)$ be the stock at predicted rank $k $. At a scheduled signal, the
+Let $\pi_t(k)$ be the stock at predicted rank $ k $. At a scheduled signal, the
 portfolio selects $\pi_t(1),\ldots,\pi_t(5)$ and starts from geometric
-weights proportional to $d^{k-1}$, with $d=0.5$. A capped-proportion allocation
+weights proportional to $ d^{k-1}$, with $ d=0.5$. A capped-proportion allocation
 fixes any weight above 35\% and redistributes the remaining capital
 proportionally among unsaturated positions. The resulting target is
 \begin{equation}
  (w_1,w_2,w_3,w_4,w_5)
  =(0.35,\; 0.3466667,\; 0.1733333,\; 0.0866667,\; 0.0433333).
- \label{eq: rank-weights}
+ \label{eq:rank-weights}
 \end{equation}
 The first two ranks receive approximately 69.67\% combined target weight.
 This concentration matters: the policy is more exposed to a small number of
 stocks than either equal Top 5 or equal 20. The 35\% cap applies at rebalance,
 not continuously after market prices drift.
 
-Holding period $H=20$ and rebalance interval $R=20$ create one active cohort.
-Signals are generated after close $t $, with entry/rebalance at open $t+1$.
+Holding period $ H=20$ and rebalance interval $ R=20$ create one active cohort.
+Signals are generated after close $ t $, with entry/rebalance at open $ t+1$.
 Shares in both the old and new basket are netted before fees. The account is
 long-only, unlevered, and self-financing, with synthetic fractional shares.
 Residual cash earns no interest. The final available session liquidates all
@@ -47,7 +47,7 @@ allocation, separating part of the portfolio-policy effect from prediction.
 \subsection{Random Top 5 Investment Benchmark}
 Each Monte Carlo trial samples a uniform ordered permutation of all 20 names
 at every scheduled signal. The first five distinct names receive exactly
-the rank weights in Equation \ref{eq: rank-weights}. Names can recur at future
+the rank weights in Equation \ref{eq:rank-weights}. Names can recur at future
 rebalances. This benchmark matches concentration, trading opportunities,
 fees, and capital constraints while removing prediction information.
 

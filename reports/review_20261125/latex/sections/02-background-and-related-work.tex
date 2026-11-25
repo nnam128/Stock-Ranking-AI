@@ -1,5 +1,5 @@
 \section{Background and Design Rationale}
-\label{sec: background}
+\label{sec:background}
 \subsection{Temporal and Cross-sectional Representations}
 The gated recurrent formulation introduced by Cho et al. provides a compact
 sequence representation \cite{cho2014}. Here, the GRU operates on each stock's
@@ -36,7 +36,7 @@ a completed comparison.
 NDCG rewards the placement of high-relevance stocks near the top; Spearman IC
 measures order agreement across a query. A portfolio instead realizes profits
 only on executed holdings and dates, with weight concentration and costs.
-Furthermore, the validation relevance is based on realized return-to-risk $q $,
+Furthermore, the validation relevance is based on realized return-to-risk $ q $,
 whereas the final network predicts return. These distinctions require separate
 ranking and portfolio tables. A financial comparison must also report risk
 and a matched random-selection baseline rather than only the best total return.

@@ -1,5 +1,5 @@
 \section{Implementation, Artifacts, and Verification}
-\label{sec: implementation}
+\label{sec:implementation}
 \subsection{Pipeline Responsibilities}
 The implementation separates \path{data/} (queries, targets, transforms),
 \path{features/} (causal indicators and schemas), \path{models/} (encoders,
@@ -21,7 +21,7 @@ The selected portable strategy is
 It includes relative checkpoint paths, strategy/backtest rules, preprocessing
 metadata, and the selected model. Price and feature datasets remain external
 repository inputs. The SHA -256 of its main checkpoint is recorded in
-Appendix \ref{app: config}. Hash equality and bitwise weight checks distinguish
+Appendix \ref{app:config}. Hash equality and bitwise weight checks distinguish
 repackaging from retraining.
 
 The 12-cell historical ablation, output-fusion runs, training adaptations,
