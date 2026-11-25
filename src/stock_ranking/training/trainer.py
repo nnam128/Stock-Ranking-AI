@@ -5,6 +5,7 @@ from copy import deepcopy
 
 import torch
 from torch import nn
+from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 
 from stock_ranking.losses import MultitaskLoss
 from stock_ranking.models import BaseRankingModel
@@ -38,6 +39,7 @@ class Trainer:
         self.model = model.to(self.device)
         self.objective = objective.to(self.device)
         self.config = config
+        self.averaged_model = None
         # Construct after moving the model, so optimizer references match its device.
         parameters = self.model.parameters()
         if config.encoder_learning_rate is not None:
@@ -89,6 +91,11 @@ class Trainer:
             )
             max_norm = max(max_norm, norm.item())
             self.optimizer.step()
+            if self.config.averaging != "none" and epoch >= self.config.averaging_start_epoch:
+                if self.averaged_model is None:
+                    average_fn = get_ema_multi_avg_fn(self.config.ema_decay) if self.config.averaging == "ema" else None
+                    self.averaged_model = AveragedModel(self.model, multi_avg_fn=average_fn, use_buffers=True)
+                self.averaged_model.update_parameters(self.model)
             optimizer_steps += 1
         if batches_seen == 0:
             raise ValueError("training epoch contained no batches")
@@ -110,12 +117,16 @@ class Trainer:
             *(summaries[name] for name in _TASKS[:3]), total, max_norm, summaries["return_ranking_loss"],
         )
 
+    @property
+    def validation_model(self):
+        return self.averaged_model.module if self.averaged_model is not None else self.model
+
     def fit(
         self, source: BaseBatchSource, validator: BaseValidator, *,
         on_epoch_end: Callable[[EpochRecord], None] | None = None,
         initial_validation: ValidationResult | None = None,
     ) -> FitResult:
-        """Select by the validator's metric and restore model/optimizer in memory.
+        """Select by the validator's metric and restore the model in memory.
 
         Data and validation adapters must implement the proposal's fold protocol.
         This is not an exact-resume checkpoint: RNG/data-source state is not saved.
@@ -124,12 +135,15 @@ class Trainer:
         the pre-fine-tuning model eligible as epoch 0 without evaluating it twice.
         Patience tracks progress between trained epochs. min_delta controls that
         patience only; every strictly better checkpoint remains eligible.
+        Raw checkpoints restore Adam moments; averaged checkpoints clear them
+        because no optimizer state corresponds to the averaged parameters.
         """
         history = []
         best_score = float("-inf")
         patience_score = float("-inf")
         best_epoch = bad_epochs = 0
         best_model = best_optimizer = None
+        best_is_averaged = False
         best_validation = None
         if initial_validation is not None:
             if not isinstance(initial_validation, ValidationResult):
@@ -144,12 +158,14 @@ class Trainer:
         for epoch in range(1, self.config.max_epochs + 1):
             if self.config.encoder_warmup_epochs and epoch == self.config.encoder_warmup_epochs + 1:
                 patience_score, bad_epochs = float("-inf"), 0
+            if self.config.averaging != "none" and epoch == self.config.averaging_start_epoch:
+                patience_score, bad_epochs = float("-inf"), 0
             training = self.train_epoch(source.iter_batches(epoch), epoch=epoch)
             if training.optimizer_steps == 0:
                 raise ValueError("training epoch has no usable labels for enabled tasks")
-            self.model.eval()
+            evaluation_model = self.validation_model.eval()
             with torch.inference_mode():
-                validation = validator.evaluate(self.model)
+                validation = validator.evaluate(evaluation_model)
             if not isinstance(validation, ValidationResult):
                 raise TypeError("validator must return ValidationResult")
             if validation.top_k != self.objective.config.top_k:
@@ -157,24 +173,34 @@ class Trainer:
             if best_validation is not None and validation.selection_metric != best_validation.selection_metric:
                 raise ValueError("Checkpoint selection metric cannot change during fit")
             improved = validation.score > best_score
-            record = EpochRecord(epoch, training, validation, improved)
+            averaged = self.averaged_model is not None
+            record = EpochRecord(epoch, training, validation, improved,
+                                 self.config.averaging if averaged else "raw",
+                                 int(self.averaged_model.n_averaged) if averaged else 0)
             history.append(record)
             if improved:
                 best_score, best_epoch = validation.score, epoch
                 best_validation = validation
-                best_model = deepcopy(self.model.state_dict())
+                best_model = deepcopy(evaluation_model.state_dict())
                 best_optimizer = deepcopy(self.optimizer.state_dict())
+                best_is_averaged = averaged
             if validation.score > patience_score + self.config.min_delta:
                 patience_score, bad_epochs = validation.score, 0
             else:
                 bad_epochs += 1
             if on_epoch_end is not None:
                 on_epoch_end(record)
-            if bad_epochs >= self.config.patience and epoch > self.config.encoder_warmup_epochs:
+            averaging_ready = self.config.averaging == "none" or epoch >= self.config.averaging_start_epoch
+            if bad_epochs >= self.config.patience and epoch > self.config.encoder_warmup_epochs and averaging_ready:
                 stopped_early = epoch < self.config.max_epochs
                 break
         self.model.load_state_dict(best_model)
-        self.optimizer.load_state_dict(best_optimizer)
+        if best_is_averaged:
+            # Averaged weights have no corresponding Adam moments for exact resume.
+            self.optimizer.state.clear()
+        else:
+            self.optimizer.load_state_dict(best_optimizer)
+        self.averaged_model = None
         self.optimizer.zero_grad(set_to_none=True)
         self.model.eval()
         return FitResult(tuple(history), best_epoch, best_validation.final_ndcg, stopped_early,

@@ -14,6 +14,8 @@ class MultitaskLoss(nn.Module):
         super().__init__()
         self.config = config
         self.regression = MaskedHuberLoss(config.huber_delta)
+        self.return_regression = MaskedHuberLoss(config.huber_delta, tail_weight=config.return_tail_weight,
+                                                tail_top_k=config.return_tail_top_k)
         self.ranking = PairwiseNDCGLoss(config.top_k)
         self.return_ranking = PairwiseNDCGLoss(config.return_ranking_top_k)
 
@@ -25,7 +27,7 @@ class MultitaskLoss(nn.Module):
         results = []
         tasks = (
             (outputs.standardized_return, targets.standardized_return, targets.return_mask,
-             self.config.return_weight, self.regression),
+             self.config.return_weight, self.return_regression),
             (outputs.standardized_log_volatility, targets.standardized_log_volatility,
              targets.log_volatility_mask, self.config.log_volatility_weight, self.regression),
             (outputs.ltr_score, targets.relevance, targets.ranking_mask,

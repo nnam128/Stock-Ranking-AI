@@ -30,10 +30,14 @@ class LossConfig:
     huber_delta: float = 1.0
     return_ranking_weight: float = 0.0
     return_ranking_top_k: int = 5
+    return_tail_weight: float = 1.0
+    return_tail_top_k: int = 5
 
     def __post_init__(self) -> None:
         _validate_top_k(self.top_k)
         _validate_top_k(self.return_ranking_top_k)
+        _validate_top_k(self.return_tail_top_k)
+        _validate_scalar("return_tail_weight", self.return_tail_weight, allow_zero=False)
         for name in ("return_weight", "log_volatility_weight", "ranking_weight", "return_ranking_weight"):
             _validate_scalar(name, getattr(self, name))
         _validate_scalar("huber_delta", self.huber_delta, allow_zero=False)

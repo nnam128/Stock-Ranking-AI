@@ -29,8 +29,14 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
                    branch_mode="parallel", head_mode="all", initialize_from=None, training_overrides=None,
                    model_overrides=None, loss_overrides=None, ranking_mode_override=None,
                    selection_metric_override=None, seed_override=None, initialization_scope="all", use_pretraining=True,
-                   data_config_override=None):
+                   data_config_override=None, alternate_selection=False, walkforward_options=None):
     """Do not evaluate test/reserve; persist() can commit a remote Volume."""
+    if walkforward_options is not None:
+        from .walkforward import run_walkforward_experiment
+        return run_walkforward_experiment(config_path, output_dir, initialize_from=initialize_from,
+            dataset_overrides=dataset_overrides, seed_override=seed_override, device=device,
+            source_revision=source_revision, persist=persist, data_config_override=data_config_override,
+            options=walkforward_options)
     config_path = Path(config_path).resolve()
     root = next(p for p in config_path.parents if (p / "pyproject.toml").is_file())
     config = json.loads(config_path.read_text())
@@ -103,6 +109,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "data_config": data_relative,
         "branch_mode": branch_mode, "head_mode": head_mode, "ranking_mode": ranking_mode,
         "selection_metric": selection_metric,
+        "alternate_selection": alternate_selection,
         "checkpoint_selection_includes_initial": True,
         "initialization_scope": initialization_scope,
         "source_sha256": source_hash.hexdigest(),
@@ -182,21 +189,51 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     epoch_start = time.monotonic()
     best_finetuned_validation = None
     best_finetuned_epoch = 0
+    best_averaged_validation = None
+    best_averaged_epoch = 0
+    alternatives = {}
+    selection_audit = None
+    if alternate_selection:
+        if head_mode != "return":
+            raise ValueError("Alternative Top-5 selection requires return-only")
+        from stock_ranking.backtesting import BacktestConfig
+        from .selection import Top5CheckpointSelection
+        paths = json.loads((root / data_relative).read_text())
+        raw_prices = pd.read_parquet(root / paths["prices_path"])
+        selection_audit = Top5CheckpointSelection(data, raw_prices,
+            BacktestConfig(top_k=5, holding_period=data.config.horizon, rebalance_every=data.config.horizon,
+                           weighting="rank", rank_weight_decay=.5, max_position_weight=.35))
 
     def save_epoch(record):
-        nonlocal epoch_start, best_finetuned_validation, best_finetuned_epoch
+        nonlocal epoch_start, best_finetuned_validation, best_finetuned_epoch, best_averaged_validation, best_averaged_epoch
+        snapshot = trainer.validation_model
         payload = asdict(record)
         payload["encoders_frozen"] = training_config.freeze_encoders or record.epoch <= training_config.encoder_warmup_epochs
         payload["seconds"] = time.monotonic()-epoch_start
         with (output / "history.jsonl").open("a") as stream:
             stream.write(json.dumps(payload)+"\n")
         if record.improved:
-            save_checkpoint(model, output / "best.pt", target_transforms=data.target_transforms,
+            save_checkpoint(snapshot, output / "best.pt", target_transforms=data.target_transforms,
                             inference_config=data.inference_config, manifest=manifest, ranking_mode=ranking_mode)
         if best_finetuned_validation is None or record.validation.score > best_finetuned_validation.score:
             best_finetuned_validation, best_finetuned_epoch = record.validation, record.epoch
-            save_checkpoint(model, output / "best_finetuned.pt", target_transforms=data.target_transforms,
+            save_checkpoint(snapshot, output / "best_finetuned.pt", target_transforms=data.target_transforms,
                             inference_config=data.inference_config, manifest=manifest, ranking_mode=ranking_mode)
+        if record.evaluation_weights != "raw" and (best_averaged_validation is None or record.validation.score > best_averaged_validation.score):
+            best_averaged_validation, best_averaged_epoch = record.validation, record.epoch
+            save_checkpoint(snapshot, output / "best_averaged.pt", target_transforms=data.target_transforms,
+                            inference_config=data.inference_config, manifest=manifest, ranking_mode=ranking_mode)
+        if selection_audit is not None:
+            audit = selection_audit.evaluate(snapshot)
+            with (output / "selection_history.jsonl").open("a") as stream:
+                stream.write(json.dumps({"epoch": record.epoch, **audit})+"\n")
+            for criterion in ("return_ndcg5", "portfolio_return", "portfolio_sharpe"):
+                value = audit[criterion]
+                if value is not None and (criterion not in alternatives or value > alternatives[criterion]["score"]):
+                    alternatives[criterion] = {"score": value, "epoch": record.epoch,
+                        "checkpoint": f"best_{criterion}.pt", "evaluation_weights": record.evaluation_weights}
+                    save_checkpoint(snapshot, output / f"best_{criterion}.pt", target_transforms=data.target_transforms,
+                        inference_config=data.inference_config, manifest=manifest, ranking_mode=ranking_mode)
         print(f"Epoch {record.epoch}: loss={record.training.total_loss:.6f} "
               f"val_{selection_metric}={record.validation.score:.6f} "
               f"ndcg@{record.validation.top_k}={record.validation.final_ndcg:.6f} "
@@ -255,6 +292,10 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     }
     if pretraining_summary is not None:
         summary["pretraining"] = pretraining_summary
+    summary["averaging"] = training_config.averaging
+    summary["best_averaged_epoch"] = best_averaged_epoch
+    summary["best_averaged_ndcg"] = best_averaged_validation.final_ndcg if best_averaged_validation else None
+    summary["alternate_checkpoints"] = alternatives
     (output / "summary.json").write_text(json.dumps(summary, indent=2)+"\n")
     if persist is not None:
         persist()

@@ -132,7 +132,8 @@ def train_ablation(group_id: str, job: dict, signal_dates: dict, epochs: int,
                                  head_mode=job["head_mode"], initialize_from=initialize_from,
                                  training_overrides=job.get("training_overrides"),
                                  **{key: job[key] for key in ("model_overrides", "loss_overrides", "ranking_mode_override",
-                                     "selection_metric_override", "seed_override", "initialization_scope", "use_pretraining", "data_config_override")
+                                     "selection_metric_override", "seed_override", "initialization_scope", "use_pretraining", "data_config_override",
+                                     "alternate_selection", "walkforward_options")
                                     if key in job})
     finally:
         volume.commit()
@@ -246,7 +247,8 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
         for job in jobs:
             job["dataset_overrides"]["top_k"] = search_top_k
         plan.update(source_revision=revision, max_epochs=epochs, primary_metric=f"ndcg_at_{search_top_k}",
-                    test_evaluated=False, checkpoint_selection_includes_initial=True)
+                    test_evaluated=False)
+        plan.setdefault("checkpoint_selection_includes_initial", True)
         (destination / "improvement_plan.json").write_text(json.dumps(plan, indent=2)+"\n")
         summaries = [json.loads((destination / job["name"] / "summary.json").read_text()) for job in jobs
                      if (destination / job["name"] / "summary.json").is_file()]
@@ -259,8 +261,11 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
             _download(f"{group_id}/{result['name']}", result["files"], destination / result["name"], result.get("archive"))
             summaries.append(result["summary"])
             (destination / "improvement_results.json").write_text(json.dumps(summaries, indent=2)+"\n")
-            print(f"Downloaded {len(summaries)}/{len(jobs)}: {result['name']} "
-                  f"epoch={result['summary']['best_epoch']} NDCG@{search_top_k}={result['summary']['best_selection_score']:.6f}", flush=True)
+            if result['summary'].get('protocol') == 'walkforward':
+                print(f"Downloaded {len(summaries)}/{len(jobs)}: {result['name']} fixed-budget past-only walk-forward", flush=True)
+            else:
+                print(f"Downloaded {len(summaries)}/{len(jobs)}: {result['name']} "
+                      f"epoch={result['summary']['best_epoch']} NDCG@{search_top_k}={result['summary']['best_selection_score']:.6f}", flush=True)
         print("Downloaded improvement experiments to", destination)
         return
     if finetune_from:

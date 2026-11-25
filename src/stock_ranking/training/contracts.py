@@ -34,6 +34,9 @@ class TrainingConfig:
     encoder_learning_rate: float | None = None
     encoder_warmup_epochs: int = 0
     freeze_encoders: bool = False
+    averaging: str = "none"
+    averaging_start_epoch: int = 5
+    ema_decay: float = .99
 
     def __post_init__(self) -> None:
         _positive_integer("max_epochs", self.max_epochs)
@@ -50,6 +53,14 @@ class TrainingConfig:
             raise ValueError("freeze_encoders must be boolean")
         if self.freeze_encoders and self.encoder_warmup_epochs:
             raise ValueError("Choose permanent freezing or encoder warmup")
+        if self.averaging not in ("none", "ema", "swa"):
+            raise ValueError("averaging must be none, ema or swa")
+        _positive_integer("averaging_start_epoch", self.averaging_start_epoch)
+        _finite_number("ema_decay", self.ema_decay, positive=True)
+        if self.ema_decay >= 1:
+            raise ValueError("ema_decay must be below one")
+        if self.averaging != "none" and self.averaging_start_epoch > self.max_epochs:
+            raise ValueError("Averaging must start within the training budget")
 
 
 @dataclass(frozen=True)
@@ -147,6 +158,8 @@ class EpochRecord:
     training: EpochMetrics
     validation: ValidationResult
     improved: bool
+    evaluation_weights: str = "raw"
+    averaging_updates: int = 0
 
 
 @dataclass(frozen=True)

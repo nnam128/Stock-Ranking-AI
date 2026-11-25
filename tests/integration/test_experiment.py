@@ -86,6 +86,17 @@ def test_experiment_retains_preprocessing_best_checkpoint_and_epoch_history(tmp_
     assert predictions.signal_date.nunique() == len(data.datasets["validation"])
     trained_predictions = pd.read_csv(output / "finetuned_validation_predictions.csv")
     assert len(trained_predictions) == len(predictions)
+    if branch_mode == "parallel" and not pretraining:
+        for mode in ("ema", "swa"):
+            averaged = tmp_path / mode
+            result = run_experiment(path, averaged, max_epochs=3, head_mode="return",
+                training_overrides={"averaging": mode, "averaging_start_epoch": 2})
+            assert result["best_averaged_epoch"] >= 2
+            saved = load_checkpoint(averaged / "best_averaged.pt")
+            assert list(saved.model.heads) == ["return"]
+            assert not any(name.startswith("module.") for name in saved.model.state_dict())
+            history = [json.loads(line) for line in (averaged / "history.jsonl").read_text().splitlines()]
+            assert history[-1]["averaging_updates"] > 0
     if pretraining:
         source = load_checkpoint(output / "backbone_pretrained.pt").model
         if summary["best_epoch"] == 0:
