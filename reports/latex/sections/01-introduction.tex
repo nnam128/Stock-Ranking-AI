@@ -1,23 +1,114 @@
-% Outline only. Replace each prompt when evidence and content are ready.
 \section{Introduction}
 \label{sec:introduction}
 
-\subsection{Motivation and Context}
+\subsection{Motivation and Problem Statement}
 \label{subsec:01-introduction-1}
-\placeholder{Describe the motivation for relative stock ranking in the course project.}
+
+Building an effective automated stock selection system requires addressing the core reality of financial markets. At its foundation, our project is guided by a clear \textbf{problem statement}:
+\begin{enumerate}
+    \item \textbf{Stocks differ in both potential returns and investment risks:} An investor cannot evaluate an asset purely by its potential upside. Higher returns frequently come accompanied by severe price volatility and sudden drawdowns. Rational investing requires balancing expected reward against the risk taken to achieve it.
+    \item \textbf{Selecting stocks requires comparing their expected performance at the same point in time:} Financial markets are heavily driven by broad macroeconomic movements and market-wide sentiment (market beta). Predicting the isolated future price of a single stock in a vacuum is notoriously difficult and vulnerable to market noise. To build an actionable investment portfolio, an investor needs a contemporaneous cross-sectional comparison: on any given decision date $t$, which stocks are expected to perform best relative to their peers?
+\end{enumerate}
+
+In introductory machine learning and data science projects, stock market prediction is commonly framed as single-stock time-series regression---for example, training a Long Short-Term Memory (LSTM) network on past prices to predict whether Apple's stock price will rise next Friday. However, this approach runs into major practical roadblocks:
+\begin{itemize}
+    \item \textbf{Low Signal-to-Noise Ratio and Noise:} Daily price changes reflect unpredictable headlines, earnings reports, and shifting market sentiment~\cite{fama1993common}, making point price estimates noisy and fragile.
+    \item \textbf{Systemic Market Drift (Beta):} When interest rates shift or macroeconomic panic occurs, the whole market might drop by 3\%. Even strong companies fall with the tide. A single-stock model mistakes this general market drop for an individual company failure.
+    \item \textbf{Relative Selection Needs:} In real-world portfolio management, an investor with capital does not need to forecast whether the entire market index will rise or fall. Instead, they need a reliable relative ordering of candidate stocks at decision time $t$ to select the top-performing fraction (the ``Top-$K$'')~\cite{jegadeesh1993returns}.
+\end{itemize}
+
+To solve these challenges, we formulate stock selection as a \textbf{cross-sectional Learning-to-Rank (LTR)} problem~\cite{burges2010lambdarank}. Rather than predicting isolated numbers for individual tickers, the model evaluates the entire eligible universe on date $t$ as a ranking query, ordering candidate stocks based on their relative expected performance.
+
+Moreover, because investors seek consistent gains rather than high-risk gambles, performance must be evaluated on a risk-adjusted basis, fundamentally conceptualized by Modern Portfolio Theory~\cite{markowitz1952portfolio} and the Sharpe ratio~\cite{sharpe1966mutual,sharpe1994sharpe}. We capture this by defining a \textbf{risk-adjusted quality target} $q$ for each stock $i$ on decision date $t$ over a forward holding horizon of $h$ trading sessions:
+\begin{equation}
+    q_{i, t} = \frac{R_{i, t}^{(h)} - R_f}{\max\left(\sigma_{i, t}^{(h)}, \text{floor}\right)}
+    \label{eq:intro_risk_aware_target}
+\end{equation}
+where $R_{i, t}^{(h)}$ is the forward open-to-open return over the next $h$ sessions, $\sigma_{i, t}^{(h)}$ is the forward realized volatility (standard deviation of daily returns) over that window, $R_f$ is the risk-free return (set to 0 for short daily horizons), and $\text{floor}$ is a strictly positive threshold safeguarding against division-by-zero for quiet or low-volatility assets.
+
+This report documents our course project for \emph{\courseTitle} (\courseCode, class \courseClass, semester \courseSemester) at Ho Chi Minh City University of Technology (HCMUT), completed by Group 10 under the guidance of instructor \instructorName. The project, titled \textbf{\projectTitle: \projectSubtitle}, integrates parallel neural networks, multi-task learning, and robust software engineering to deliver an automated, risk-aware stock ranking pipeline.
 
 \subsection{Project Objectives}
 \label{subsec:01-introduction-2}
-\placeholder{State research objectives and expected deliverables without assuming improvement.}
+
+Guided by the problem statement, the project establishes three core \textbf{primary objectives}:
+\begin{enumerate}
+    \item \textbf{Predict future stock returns and volatility:} Jointly model both the potential reward and the investment risk of each candidate stock over the forward investment horizon.
+    \item \textbf{Rank stocks based on their expected risk-adjusted performance:} Learn cross-sectional relative preferences by combining direct learning-to-rank optimization with analytical risk-adjusted quality scoring ($q$).
+    \item \textbf{Generate a Top-$K$ stock ranking for each prediction date:} Output a deterministic, well-calibrated ordering of candidate assets at every decision date $t$ to enable practical portfolio allocation and backtesting.
+\end{enumerate}
+
+To realize these primary objectives with software engineering rigor, we implement five concrete methodological milestones:
+\begin{itemize}
+    \item \textbf{Parallel Dual-Branch Neural Architecture:} Combine a shared-weight \emph{Temporal GRU Encoder} (processing 60 sessions of historical sequential indicators per stock) with an unpositioned \emph{Cross-Sectional Transformer Encoder} (exchanging multi-head self-attention across stocks on the same date without positional encodings, enforcing permutation equivariance).
+    \item \textbf{Multi-Task Learning (MTL) Formulation:} Jointly train the network on three complementary heads: standardized return regression (Masked Huber loss), standardized log-volatility regression (Masked Huber loss), and pairwise ranking (Pairwise LambdaRank with linear-gain $\Delta\text{NDCG}@K$). Volatility learning acts as a persistent regularizer (inductive bias) that prevents the ranking head from overfitting to noisy return spikes.
+    \item \textbf{Risk-Aware Score Reconstruction and Rank Fusion:} At inference time, recover physical return and volatility predictions, calculate the analytical risk-adjusted score $\hat{q}$, and perform parametric rank fusion $w \cdot \text{Rank}(\hat{q}) + (1-w) \cdot \text{Rank}(\hat{s}_{\text{LTR}})$ with deterministic tie-breaking.
+    \item \textbf{Zero-Leakage Data Contracts:} Guarantee point-in-time data safety through strict immutable containers (\texttt{ModelInputs}, \texttt{ModelOutputs}, \texttt{MultitaskTargets}), market calendar alignment, chronological walk-forward splitting with label purging, and training-only transform fitting.
+    \item \textbf{Realistic Out-of-Sample Backtesting:} Evaluate Top-$K$ portfolio performance under realistic execution assumptions, accounting for trading fees, slippage, and rebalancing turnover.
+\end{itemize}
 
 \subsection{Research Questions}
 \label{subsec:01-introduction-3}
-\placeholder{Frame comparisons against LightGBM LambdaRank, ranking-only learning, and individual ranking signals.}
+
+To evaluate whether our design decisions actually improve performance, we formulate four research questions:
+
+\begin{itemize}
+    \item[\textbf{RQ1:}] \emph{Does multi-task learning help the model rank stocks better than ranking alone?} \\
+    Does training the neural network on return and volatility alongside ranking improve ranking metrics ($\text{NDCG}@K$ and Rank Information Coefficient) compared to an identical network trained solely on ranking loss?
+    
+    \item[\textbf{RQ2:}] \emph{How does our deep neural network compare against industry tabular baselines?} \\
+    Does our parallel GRU-Transformer architecture outperform standard gradient-boosted decision trees (specifically LightGBM LambdaRank~\cite{ke2017lightgbm}) and traditional momentum rules on the same datasets and time periods?
+    
+    \item[\textbf{RQ3:}] \emph{Does blending the risk score $\hat{q}$ with the direct ranking score produce better portfolios?} \\
+    Does our rank fusion formula $w \cdot \text{Rank}(\hat{q}) + (1-w) \cdot \text{Rank}(\hat{s}_{\text{LTR}})$ achieve higher risk-adjusted returns (Sharpe ratio) and smaller drawdowns than using either the risk score alone ($w=1$) or the ranking head alone ($w=0$)?
+    
+    \item[\textbf{RQ4:}] \emph{What is the best investment horizon, and how does the model perform across different market regimes?} \\
+    How does signal predictability and ranking accuracy compare when holding stocks for 1 week (5 sessions), 2 weeks (10 sessions), or 1 month (20 sessions)? Furthermore, how stable is the model's out-of-sample ranking performance across validation and test periods (2023--2025) as well as differing cross-sectional dispersion and volatility regimes?
+\end{itemize}
 
 \subsection{Scope and Constraints}
 \label{subsec:01-introduction-4}
-\placeholder{Define the intended stock universe, research scope, resource limits, and local demo boundaries.}
+
+To maintain research depth, ensure complete data integrity, and guarantee computational reproducibility, the scope and constraints of this project are explicitly defined:
+
+\begin{enumerate}
+    \item \textbf{Stock Universe and Empirical Focus:}
+    \begin{itemize}
+        \item \emph{US Equity Focus:} The empirical modeling, feature construction, model training, validation, testing, and portfolio backtesting in this report are \textbf{strictly focused on the selected US equity universe}.
+        \item \emph{Tracked Assets:} The universe consists of 20 large-capitalization, highly liquid constituents of the NASDAQ-100 index (AAPL, MSFT, NVDA, AMZN, GOOGL, GOOG, META, TSLA, AVGO, COST, NFLX, AMD, INTC, QCOM, ADBE, CSCO, PEP, AMGN, SBUX, ISRG) alongside 6 benchmark ETFs (SPY as the broad market proxy, plus XLK, XLC, XLY, XLP, XLV as sector benchmarks).
+        \item \emph{Preliminary Exploration Context:} While daily data for 30 Vietnamese stocks (VN30) was initially collected and audited during preliminary exploratory data analysis, the VN30 dataset exhibited severe completeness and quality bottlenecks (3,315 zero-volume rows in raw CSVs, duplicate-conflict and missing-session flags, and only 49.47\% complete-row coverage over shared 2020--2022 sessions versus 86.87\% for US). Consequently, the empirical modeling and backtesting pipeline is deliberately scoped to the US universe where liquidity, price continuity, and feature coverage meet rigorous research standards.
+    \end{itemize}
+    
+    \item \textbf{Time Period:} Daily trading sessions from \textbf{January 1, 2020 through August 31, 2026}, providing over six years of continuous price history covering multiple macroeconomic regimes.
+    
+    \item \textbf{Realistic Trading Timeline (No Lookahead Cheating):}
+    \begin{itemize}
+        \item On any trading day $t$, model features are calculated only after the US market closes at day $t$.
+        \item The model generates ranking predictions after the close.
+        \item Simulated orders are executed at the official opening price of the next trading session ($t+1$).
+        \item Positions are held for $h$ sessions and liquidated at the opening price of day $t+h+1$ (open-to-open returns).
+    \end{itemize}
+    
+    \item \textbf{Hardware and Runtime Limits:} All models and data pipelines are designed to train and run efficiently on standard student laptops or desktop environments (a modern multi-core CPU or a single consumer GPU). We deliberately keep the neural network lightweight (hidden dimension of 64, single-layer GRU and Transformer) to prevent overfitting and ensure fast training cycles ($< 2$ minutes per epoch).
+    
+    \item \textbf{Practical Application Scope:} The deliverable is a modular Python library (\texttt{stock\_ranking}) and supporting command-line scripts capable of crawling and merging data, computing point-in-time features, training and checkpointing models, generating Top-$K$ stock rankings, and running out-of-sample portfolio backtests. Real-time high-frequency trading and live broker connections are outside the scope of this academic project.
+\end{enumerate}
 
 \subsection{Report Organization}
 \label{subsec:01-introduction-5}
-\placeholder{Introduce the final report structure.}
+
+The remainder of this report is organized as follows:
+\begin{itemize}
+    \item \textbf{Section~\ref{sec:background-and-related-work} (Background and Related Work):} Explains the theory behind stock ranking, risk-adjusted performance, Learning-to-Rank algorithms (LambdaRank), multi-task learning, and neural encoders (GRU and Transformers).
+    \item \textbf{Section~\ref{sec:problem-formulation-and-requirements} (Problem Formulation and Requirements):} Formulates the mathematical query setup, target definitions ($R$, $\sigma$, $q$, and relevance labels), tensor contracts, and functional/non-functional requirements.
+    \item \textbf{Section~\ref{sec:data-and-preprocessing} (Data Design and Preprocessing):} Describes data collection, quality checks, calendar alignment, label purging to prevent lookahead leakage, and exploratory data analysis (EDA).
+    \item \textbf{Section~\ref{sec:feature-engineering} (Feature Engineering and Selection):} Details the 48 engineered features, spanning temporal signals, cross-sectional snapshots, market context, and training-fitted scalers.
+    \item \textbf{Section~\ref{sec:proposed-model} (Proposed Multi-task Model):} Explains the inner workings of our parallel neural architecture, including the GRU temporal encoder, Transformer cross-sectional encoder, fusion layer, and prediction heads.
+    \item \textbf{Section~\ref{sec:training-and-validation} (Training and Validation):} Presents the multi-task loss function, masked optimization routines, walk-forward chronological splits, and validation early stopping.
+    \item \textbf{Section~\ref{sec:inference-and-rank-fusion} (Inference and Rank Fusion):} Outlines how raw predictions are converted to risk scores, how ranks are fused, and how ties are broken deterministically.
+    \item \textbf{Section~\ref{sec:experimental-design-and-evaluation} (Experimental Design and Evaluation):} Sets up the evaluation protocol, baseline models (LightGBM LambdaRank, momentum), and ablation studies.
+    \item \textbf{Section~\ref{sec:portfolio-backtesting} (Portfolio Backtesting):} Details portfolio simulation rules, transaction fees, slippage, and performance metrics (Sharpe ratio, drawdown).
+    \item \textbf{Section~\ref{sec:software-architecture-and-demo} (Software Architecture and Demonstration):} Covers the code structure, unit test verification, checkpoint system, and CLI usage.
+    \item \textbf{Section~\ref{sec:discussion-and-conclusion} (Discussion and Conclusion):} Discusses experimental answers to our research questions, project limitations, threats to validity, and potential future improvements.
+    \item \textbf{Appendices~\ref{sec:feature-manifest}--\ref{sec:contributions-and-provenance}:} Provide the complete feature manifest, configuration parameters, extra result tables, and team member workload distribution.
+\end{itemize}

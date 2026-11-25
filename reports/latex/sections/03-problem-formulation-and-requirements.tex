@@ -1,27 +1,205 @@
-% Outline only. Replace each prompt when evidence and content are ready.
 \section{Problem Formulation and Requirements}
 \label{sec:problem-formulation-and-requirements}
 
 \subsection{Query Definition and Prediction Timeline}
 \label{subsec:03-problem-formulation-and-requirements-1}
-\placeholder{Define one query per signal date and the eligible tickers at that date.}
+
+We formally formulate the stock-ranking problem as a sequence of discrete cross-sectional ranking queries over an investment calendar. This formulation is anchored in two foundational observations:
+\begin{enumerate}
+    \item \textbf{Stocks differ in both potential returns and investment risks:} An asset cannot be judged on expected gain alone without considering its volatility.
+    \item \textbf{Selecting stocks requires comparing their expected performance at the same point in time:} Because macroeconomic shifts impact all assets simultaneously, valid investment decisions require a contemporaneous relative comparison across candidate stocks on the same decision date $t$.
+\end{enumerate}
+Following the empirical scope established in Section~\ref{subsec:01-introduction-4}, the empirical investigation is conducted on the selected US equity universe over the official trading sessions of the New York Stock Exchange, denoted by $\mathcal{T}_{\text{US}} = \{t_1, t_2, \dots, t_T\}$.
+
+\paragraph{Definition (Ranking Query):}
+For each decision date $t \in \mathcal{T}_{\text{US}}$, the ranking query $\mathcal{Q}_t$ consists of the eligible stocks from the selected US universe available for trading:
+\begin{equation}
+    \mathcal{Q}_t = \left\{(t, s_i) \mid s_i \in \mathcal{U}_t\right\}
+    \label{eq:query_definition}
+\end{equation}
+where $\mathcal{U}_t$ is the cross-sectional universe of valid candidate stocks on date $t$. Features are computed strictly using information available after the close of that trading session. Eligibility is determined from observations known by this cutoff, independently of future task labels. The model evaluates expected returns and risk concurrently, producing a relative risk-adjusted ranking within each date's eligible stocks to generate actionable Top-$K$ candidate selections.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.15cm, y=1cm, >=Stealth, font=\small]
+    % Timeline axis
+    \draw[->, thick] (0, 0) -- (12.5, 0) node[right] {\textbf{Trading Sessions}};
+    
+    % Lookback region
+    \fill[blue!10, rounded corners=2pt] (0.2, 0.2) rectangle (5.8, 1.8);
+    \node[blue!80!black, font=\bfseries] at (3, 1.4) {Historical Lookback ($L=60$)};
+    \node[gray!80!black, align=center, font=\scriptsize] at (3, 0.7) {Prices, Volumes, Features\\Computed as-of close at $t$};
+    
+    % Points on timeline
+    \draw[thick] (0.5, 0.15) -- (0.5, -0.15) node[below=3pt, font=\scriptsize] {$t - L + 1$};
+    \draw[thick, red!70!black] (6, 0.25) -- (6, -0.25) node[below=3pt, font=\bfseries] {$t$};
+    \node[above=3pt, red!70!black, font=\scriptsize\bfseries, align=center] at (6, 0.25) {Signal Cutoff\\(Market Close)};
+    
+    % Execution delay
+    \draw[thick, dashed, orange!80!black] (7.2, 0.2) -- (7.2, -0.2) node[below=3pt, font=\scriptsize\bfseries] {$t + 1$};
+    \node[above=3pt, orange!80!black, font=\scriptsize\bfseries, align=center] at (7.2, 0.2) {Trade Entry\\($\text{Open}_{t+1}$)};
+    
+    % Holding region
+    \fill[teal!10, rounded corners=2pt] (7.2, 0.2) rectangle (11.8, 1.8);
+    \node[teal!80!black, font=\bfseries] at (9.5, 1.4) {Holding Horizon ($h=5$ sessions)};
+    \node[gray!80!black, align=center, font=\scriptsize] at (9.5, 0.7) {Target Return \& Volatility\\Open-to-open window};
+    
+    % Exit
+    \draw[thick, purple!70!black] (11.8, 0.25) -- (11.8, -0.25) node[below=3pt, font=\scriptsize\bfseries] {$t + h + 1$};
+    \node[above=3pt, purple!70!black, font=\scriptsize\bfseries, align=center] at (11.8, 0.25) {Trade Exit\\($\text{Open}_{t+h+1}$)};
+    
+    % Arrows
+    \draw[<->, blue!60!black, thick] (0.5, -0.8) -- (6, -0.8) node[midway, below, font=\scriptsize] {$L=60$ sessions};
+    \draw[<->, teal!60!black, thick] (7.2, -0.8) -- (11.8, -0.8) node[midway, below, font=\scriptsize] {$h=5$ sessions};
+    \draw[->, orange!90!black, semithick] (6, -0.4) to[bend right=20] (7.2, -0.4);
+    \node[font=\tiny, orange!90!black] at (6.6, -0.65) {Execution Lag};
+\end{tikzpicture}
+\caption{Prediction and execution timeline ensuring point-in-time integrity.}\label{fig:prediction_timeline}
+\end{figure}
+
+The operational timeline of our system is illustrated in Figure~\ref{fig:prediction_timeline} and adheres strictly to the following chronological milestones:
+\begin{enumerate}
+    \item \textbf{Historical Lookback Window $[t - L + 1, t]$:} For every active ticker $s_i$, the system extracts a complete sequence of $L = 60$ historical trading sessions ending at date $t$.
+    \item \textbf{Decision Cutoff ($t$):} The model generates predictions using only information available up to market close on date $t$. No price, volume, financial report, or macro index released after close at date $t$ may enter the feature pipeline.
+    \item \textbf{Trade Entry ($\text{Open}_{i, t+1}$):} In physical markets, order calculation, validation, and submission take time. Entering positions at the closing price of date $t$ is unrealistic (lookahead bias). Therefore, all simulated portfolio entries occur at the official market open of the next trading session ($t+1$).
+    \item \textbf{Holding Window ($h$ sessions):} Positions are held over $h$ consecutive trading sessions, where $h = 5$ days (1 trading week) serves as the primary horizon based on empirical EDA.
+    \item \textbf{Trade Exit ($\text{Open}_{i, t+h+1}$):} Positions are fully liquidated at the market open of session $t + h + 1$.
+\end{enumerate}
 
 \subsection{Return and Volatility Targets}
 \label{subsec:03-problem-formulation-and-requirements-2}
-\placeholder{Specify open-to-open labels, holding horizon, volatility convention, and valid-label rules.}
+
+\subsubsection{Forward Return Formulation}
+Let $\text{Open}_{i, \tau}$ denote the split-adjusted open price of stock $i$ in USD per share on trading day $\tau$. The single-session forward open-to-open log-return is defined as:
+\begin{equation}
+    r_{i, \tau}^{\text{open}} = \ln\left(\frac{\text{Open}_{i, \tau+1}}{\text{Open}_{i, \tau}}\right)
+    \label{eq:single_step_open_return}
+\end{equation}
+The cumulative $h$-session holding return realized from entry at $t+1$ to exit at $t+h+1$ is given by:
+\begin{equation}
+    R_{i, t}^{(h)} = \ln\left(\frac{\text{Open}_{i, t+h+1}}{\text{Open}_{i, t+1}}\right) = \sum_{k=1}^h r_{i, t+k}^{\text{open}}
+    \label{eq:cumulative_return}
+\end{equation}
+
+\subsubsection{Forward Realized Volatility Formulation}
+Realized volatility measures the dispersion of daily returns during the holding window. Let $\bar{r}_{i, t}^{\text{open}} = \frac{1}{h} \sum_{k=1}^h r_{i, t+k}^{\text{open}}$ represent the sample mean of daily returns. The sample volatility of daily open-to-open returns, scaled to the $h$-session horizon, is defined as:
+\begin{equation}
+    \sigma_{i, t}^{(h)} = \sqrt{\frac{1}{h - 1} \sum_{k=1}^h \left(r_{i, t+k}^{\text{open}} - \bar{r}_{i, t}^{\text{open}}\right)^2} \times \sqrt{h}
+    \label{eq:realized_volatility}
+\end{equation}
+Because volatility $\sigma_{i, t}^{(h)}$ is strictly positive and displays pronounced right-skewness, we apply a natural logarithmic transformation:
+\begin{equation}
+    v_{i, t}^{(h)} = \ln\left(\sigma_{i, t}^{(h)}\right)
+    \label{eq:log_volatility}
+\end{equation}
+The logarithmic transform maps strictly positive volatility onto the unconstrained real domain $\mathbb{R}$, symmetrically stabilizes variance for regression, and ensures that exponentiating model predictions $\hat{\sigma} = \exp(\hat{v})$ strictly guarantees positive physical volatility.
+
+\subsubsection{Target Standardization}
+To enable stable joint optimization across regression and ranking heads, raw return and log-volatility targets are standardized using statistics computed strictly from the training split of the active fold:
+\begin{equation}
+    \tilde{R}_{i, t} = \frac{R_{i, t}^{(h)} - \mu_R^{\text{train}}}{\sigma_R^{\text{train}}}, \quad \tilde{v}_{i, t} = \frac{v_{i, t}^{(h)} - \mu_v^{\text{train}}}{\sigma_v^{\text{train}}}
+    \label{eq:target_standardization}
+\end{equation}
+where $\mu_R^{\text{train}}, \sigma_R^{\text{train}}, \mu_v^{\text{train}}, \sigma_v^{\text{train}}$ are frozen parameters stored in the training artifact.
+
+\subsubsection{Target Validity and Label Masking}
+A forward target is valid if and only if all $h+1$ open prices $\{\text{Open}_{i, t+1}, \dots, \text{Open}_{i, t+h+1}\}$ are observed, positive, and finite. If any intermediate price is missing (e.g., due to trading halts or data gaps), the target cannot be reliably computed, and the corresponding boolean task masks (\texttt{return\_mask}, \texttt{log\_volatility\_mask}, \texttt{ranking\_mask}) are set to $\text{False}$.
 
 \subsection{Risk-aware Target and Ranking Relevance}
 \label{subsec:03-problem-formulation-and-requirements-3}
-\placeholder{Define the target q, risk-free policy, denominator floor, ties, relevance, and gain.}
+
+\subsubsection{Realized Risk-Adjusted Quality}
+Consistent with Eq.~\eqref{eq:realized_q_definition}, the realized risk-adjusted quality target $q_{i, t}$ is:
+\begin{equation}
+    q_{i, t} = \frac{R_{i, t}^{(h)} - R_f}{\max\left(\sigma_{i, t}^{(h)}, \text{floor}\right)}
+    \label{eq:risk_adjusted_q}
+\end{equation}
+\begin{itemize}
+    \item \textbf{Risk-Free Rate Policy:} For short holding horizons ($h \le 20$ trading sessions), daily risk-free interest is negligible compared to equity volatility. We adopt the standard convention $R_f = 0.0$.
+    \item \textbf{Volatility Floor Policy:} To prevent division by zero or numerical explosion during quiet regimes, the denominator floor is set as:
+    \begin{equation}
+        \text{floor} = \max\left(\text{quantile}_{0.05}\left(\boldsymbol{\sigma}^{\text{train}}\right), 10^{-8}\right)
+        \label{eq:volatility_floor}
+    \end{equation}
+    where $\text{quantile}_{0.05}$ is the 5th percentile of realized volatilities across all training instances. The floor value is frozen per fold and reused during inference.
+\end{itemize}
+
+\subsubsection{Query-Local Ordinal Relevance Labels}
+Pairwise LambdaRank requires non-negative discrete integer relevance labels $y_{i, t} \in \{0, 1, 2\}$. To preserve relative ranking semantics and adapt to varying market volatility regimes, relevance labels are computed \emph{query-locally} by bucketing realized $q_{i, t}$ within query $\mathcal{Q}_t$:
+\begin{equation}
+    y_{i, t} = \begin{cases}
+        2 & \text{if } q_{i, t} \ge \text{quantile}_{0.80}\left(q_{\cdot, t}\right) \quad (\text{Top 20\%: High Risk-Adjusted Quality}), \\
+        1 & \text{if } \text{quantile}_{0.20}\left(q_{\cdot, t}\right) \le q_{i, t} < \text{quantile}_{0.80}\left(q_{\cdot, t}\right) \quad (\text{Middle 60\%: Neutral}), \\
+        0 & \text{if } q_{i, t} < \text{quantile}_{0.20}\left(q_{\cdot, t}\right) \quad (\text{Bottom 20\%: Low Risk-Adjusted Quality}).
+    \end{cases}
+    \label{eq:relevance_bucketing}
+\end{equation}
+\textbf{Critical Rule:} Relevance labels must never be bucketed globally across the entire dataset. A return of $+3\%$ might be stellar during a market panic (earning $y=2$) but mediocre during a broad bull rally (earning $y=1$). Query-local bucketing guarantees that relevance labels strictly reflect contemporaneous cross-sectional outperformance within the eligible US universe.
 
 \subsection{Input and Output Contracts}
 \label{subsec:03-problem-formulation-and-requirements-4}
-\placeholder{Specify conceptual tensor shapes, ticker alignment, context masks, and task masks.}
+
+To establish a bulletproof interface between data processing and neural modeling, our architecture defines strict, immutable data containers implemented in \texttt{stock\_ranking.models.contracts} and \texttt{stock\_ranking.losses.contracts}.
+
+\subsubsection{ModelInputs Container}
+The neural model receives batched queries wrapped in the \texttt{ModelInputs} container:
+\begin{itemize}
+    \item $\mathbf{X}_{\text{time}} \in \mathbb{R}^{B \times N \times L \times F_{\text{time}}}$: 4D temporal feature tensor, where $B$ is batch size (number of signal dates), $N$ is padded universe size, $L = 60$ is historical sequence length, and $F_{\text{time}} = 10$ is the number of temporal features. Temporal sequences are ordered strictly from oldest ($t - L + 1$) to newest ($t$).
+    \item $\mathbf{X}_{\text{cross}} \in \mathbb{R}^{B \times N \times F_{\text{cross}}}$: 3D snapshot feature tensor, where $F_{\text{cross}} = 38$ is the number of static snapshot attributes and broadcast query context.
+    \item $\mathbf{M}_{\text{valid}} \in \{\text{True}, \text{False}\}^{B \times N}$: Boolean validity mask. $\mathbf{M}_{\text{valid}}[b, i] = \text{True}$ if stock $i$ has complete, finite feature history; $\text{False}$ if the stock is padding or excluded due to insufficient warm-up.
+\end{itemize}
+
+\subsubsection{ModelOutputs Container}
+The forward pass of \texttt{MultitaskRankingModel} outputs predictions aligned with \texttt{ModelInputs}:
+\begin{itemize}
+    \item $\hat{\mathbf{R}} \in \mathbb{R}^{B \times N \times 1}$: Predicted standardized forward return (or $\text{None}$ if head is disabled).
+    \item $\hat{\mathbf{v}} \in \mathbb{R}^{B \times N \times 1}$: Predicted standardized forward log-volatility (or $\text{None}$).
+    \item $\hat{\mathbf{s}}_{\text{LTR}} \in \mathbb{R}^{B \times N \times 1}$: Unconstrained real-valued Learning-to-Rank score (or $\text{None}$).
+    \item $\mathbf{M}_{\text{valid}} \in \{\text{True}, \text{False}\}^{B \times N}$: The input validity mask preserved for downstream masking.
+\end{itemize}
+
+\subsubsection{MultitaskTargets Container}
+Training supervision is decoupled from model inputs via the \texttt{MultitaskTargets} container:
+\begin{equation}
+    \mathbf{Y}_{\text{targets}} = \left\{\tilde{\mathbf{R}}, \tilde{\mathbf{v}}, \mathbf{y}\right\} \in \mathbb{R}^{B \times N \times 1}, \quad \mathbf{M}_{\text{tasks}} = \left\{\mathbf{M}_{\text{ret}}, \mathbf{M}_{\text{vol}}, \mathbf{M}_{\text{rank}}\right\} \in \{\text{True}, \text{False}\}^{B \times N}
+\end{equation}
+\textbf{The Context-Supervision Decoupling Principle:} A stock with valid historical features at date $t$ but missing future target prices (e.g., due to subsequent delisting or trading suspension) maintains $\mathbf{M}_{\text{valid}}[b, i] = \text{True}$ in \texttt{ModelInputs}. This allows its observed features to provide cross-sectional context to other stocks via Transformer self-attention. During loss computation, its individual task mask $\mathbf{M}_{\text{ret}}[b, i] = \text{False}$ excludes it from target loss gradients.
 
 \subsection{Functional Requirements}
 \label{subsec:03-problem-formulation-and-requirements-5}
-\placeholder{Outline data validation, feature generation, training, prediction, Top-K export, evaluation, and demo behavior.}
+
+The system architecture satisfies eight modular functional requirements (FRs):
+
+\begin{itemize}
+    \item[\textbf{FR-1:}] \textbf{Data Ingestion and Primary Key Audit.} Ingest US OHLCV and share records from raw CSV files, validate unique primary keys $(market, date\_id, ticker\_id)$, reject conflicting duplicates, and flag anomalous zero-volume or invalid price sessions.
+    \item[\textbf{FR-2:}] \textbf{Point-in-Time Feature Computation.} Compute all catalog features strictly as-of market close at date $t$, reindex over official US session calendars, and prevent lookahead leakage.
+    \item[\textbf{FR-3:}] \textbf{Parallel Dual-Branch Encoding.} Pass temporal sequences through a shared-weight GRU and snapshot features through an unpositioned Transformer encoder, maintaining strict permutation equivariance.
+    \item[\textbf{FR-4:}] \textbf{Masked Multi-Task Loss Computation.} Compute Masked Huber regression losses on standardized returns and log-volatilities, alongside Pairwise LambdaRank loss on relevance tiers, masking invalid instances before arithmetic operations.
+    \item[\textbf{FR-5:}] \textbf{Validation and Early Stopping.} At the end of each training epoch, evaluate the validation split using the complete inference postprocessing pipeline to compute uncheated $\text{NDCG}@K$, restoring best weights upon patience exhaustion.
+    \item[\textbf{FR-6:}] \textbf{Atomic Checkpoint Serialization.} Save model weights, architecture config, target transforms, inference config, and feature schema into a single, versioned binary file (\texttt{.pt}) supporting strict restoration.
+    \item[\textbf{FR-7:}] \textbf{Prediction Postprocessing and Rank Fusion.} Invert standardized predictions to physical units, compute risk-adjusted scores $\hat{q}$, execute parametric rank fusion, break ties deterministically, and export Top-$K$ candidate rankings.
+    \item[\textbf{FR-8:}] \textbf{US Portfolio Backtesting.} Simulate out-of-sample portfolio rebalancing on the US universe: initial capital of \$100,000 USD, Top-10 equal weights (from at least 20 eligible candidates), non-overlapping 5-session holding periods, factoring in transaction fees (0.10\%) and slippage (0.05\% per side).
+\end{itemize}
 
 \subsection{Non-functional Requirements and Acceptance Criteria}
 \label{subsec:03-problem-formulation-and-requirements-6}
-\placeholder{Define reproducibility, runtime, traceability, and correctness criteria without setting unmeasured targets.}
+
+To guarantee engineering reliability, the system adheres to strict non-functional requirements (NFRs) verified by automated tests:
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{5pt}
+\begin{tabularx}{\linewidth}{|l|p{4cm}|X|}
+\hline
+\textbf{Requirement} & \textbf{Specification} & \textbf{Acceptance Criterion / Verification} \\ \hline
+\textbf{NFR-1: Zero-Leakage} & Strict temporal isolation between features, targets, and evaluation splits. & All scalers, transforms, and volatility floors fit exclusively on train folds. Purging verified in chronological split tests. \\ \hline
+\textbf{NFR-2: Permutation Equivariance} & Permuting ticker order in input tensors must permute outputs identically. & Verified by \texttt{test\_encoders.py}, \texttt{test\_multitask\_model.py}, and \texttt{test\_inference\_and\_metrics.py}: $\mathbf{P} f(\mathbf{X}) = f(\mathbf{P} \mathbf{X})$ holds within numerical tolerance ($\text{atol} \le 10^{-6}$). \\ \hline
+\textbf{NFR-3: Reproducibility} & Deterministic execution and tie-breaking across all pipeline components. & Controlled random seeds across PyTorch, NumPy, and Python RNG; deterministic rank tie-breaking; identical configs/inputs yield reproducible checkpoints. \\ \hline
+\textbf{NFR-4: Computational Efficiency} & Training and inference must execute on commodity academic hardware. & Lightweight default architecture (hidden dimension 64, single-layer GRU and Transformer, 4 attention heads) runs comfortably on laptop CPUs or single GPUs. \\ \hline
+\textbf{NFR-5: Automated Verification} & Comprehensive contract and regression safety. & 239 automated tests pass across \texttt{tests/unit} and \texttt{tests/integration}, verifying encoder equivariance, masked losses, trainer early stopping, checkpoint roundtrips, and rank fusion. \\ \hline
+\textbf{NFR-6: Experiment Traceability} & Full provenance tracking of data, features, and model artifacts. & Every \texttt{.pt} checkpoint embeds \texttt{format\_version}, \texttt{model\_config}, \texttt{target\_transforms}, \texttt{inference\_config}, and \texttt{InferenceManifest} (\texttt{model\_version}, \texttt{data\_version}, \texttt{fold\_id}, \texttt{horizon}, \texttt{feature\_schema}, \texttt{lookback}). \\ \hline
+\end{tabularx}
+\caption{Non-functional requirements and acceptance criteria.}\label{table:nfr_specifications}
+\end{table}

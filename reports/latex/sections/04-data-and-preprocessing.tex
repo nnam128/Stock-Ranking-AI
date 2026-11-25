@@ -1,31 +1,221 @@
-% Outline only. Replace each prompt when evidence and content are ready.
 \section{Data Design and Preprocessing}
 \label{sec:data-and-preprocessing}
 
 \subsection{Data Sources and Stock Universe}
 \label{subsec:04-data-and-preprocessing-1}
-\placeholder{Reserve space for verified OHLCV sources, source versions, market, and universe selection policy.}
+
+This empirical study focuses on the United States equity market using datasets collected and processed through our automated daily price pipeline. The asset universe is drawn from the tracked US ticker list configured in \texttt{configs/tracked\_stocks.jsonc}:
+\begin{enumerate}
+    \item \textbf{US Equity Universe (NASDAQ-100 Constituents):} 20 large-capitalization, highly liquid equities representing leaders in technology, communication services, consumer discretionary, and healthcare: AAPL, MSFT, NVDA, AMZN, GOOGL, GOOG, META, TSLA, AVGO, COST, NFLX, AMD, INTC, QCOM, ADBE, CSCO, PEP, AMGN, SBUX, and ISRG.
+    \item \textbf{Market and Sector Benchmark ETFs:} Six liquid exchange-traded funds used to establish broad market and sector baselines: SPY (SPDR S\&P 500 ETF Trust) as the broad market proxy, alongside five Select Sector SPDR ETFs: XLK (Technology), XLC (Communication Services), XLY (Consumer Discretionary), XLP (Consumer Staples), and XLV (Health Care).
+\end{enumerate}
+
+Primary price, volume, and corporate action data are ingested via the Yahoo Finance API (\texttt{yfinance}) using our crawler utility (\texttt{src/crawl\_data/crawl\_stock.py}). Capital structure records, specifically historical shares outstanding, are tracked concurrently. All price series and monetary inputs use compatible US-dollar (USD) units. The study period covers all regular trading sessions from \textbf{January 1, 2020 through August 31, 2026}, spanning distinct market cycles including the COVID-19 pandemic shock, the 2021 bull run, the 2022 high-inflation bear market, and the subsequent recovery.
+
+\paragraph{Context on Preliminary Multi-Market Exploration:}
+During the initial project design, daily price and volume data were also collected for 30 blue-chip constituents of the Vietnamese VN30 index on the Ho Chi Minh Stock Exchange (HOSE) to explore cross-market ranking feasibility. However, comprehensive data auditing during exploratory data analysis (EDA; \texttt{notebooks/EDA\_new.ipynb}) revealed severe data completeness and quality deficits in the Vietnamese dataset: 3,315 zero-volume rows in raw CSVs (peaking at 22.4\% in 2021 Q3), 534 duplicate-conflict flags, 22 flagged missing sessions, and only 49.47\% complete-row coverage across 727 shared 2020--2022 sessions (compared to 86.87\% in US). Consequently, to ensure consistent data validity, liquidity, and reliable benchmarking, downstream feature scaling, model training, validation, and portfolio backtesting were \textbf{deliberately scoped to the selected US stock universe}.
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{6pt}
+\begin{tabularx}{\linewidth}{|l|c|l|X|}
+\hline
+\textbf{Market Segment} & \textbf{Count} & \textbf{Primary Index} & \textbf{Characteristics \& Role in Study} \\ \hline
+\textbf{US Tech / Growth} & 20 & NASDAQ-100 & Core empirical ranking universe: highly liquid, tight spreads, verified split and dividend adjustments. \\ \hline
+\textbf{Benchmark ETFs} & 6 & S\&P 500 / Sectors & Market benchmark (SPY) and sector baselines (XLK, XLC, XLY, XLP, XLV) for excess return features. \\ \hline
+\end{tabularx}
+\caption{Selected US stock universe and benchmark assets.}\label{table:stock_universe}
+\end{table}
 
 \subsection{Schema and Point-in-time Availability}
 \label{subsec:04-data-and-preprocessing-2}
-\placeholder{Document keys, units, timestamps, trading calendar, and corporate-action conventions.}
+
+\subsubsection{Raw Data Schema}
+The raw crawled data files are stored as structured CSV files per ticker under \texttt{data/raw/nasdaq/} (20 stocks) and \texttt{data/raw/market/} (6 ETFs). Each stock price record adheres to the following standardized schema (with ETF series optionally including \texttt{Capital Gains}):
+\begin{equation*}
+    \text{Price Record} = \left\{\text{Date}, \text{Open}, \text{High}, \text{Low}, \text{Close}, \text{Adj Close}, \text{Volume}, \text{Dividends}, \text{Stock Splits}\right\}
+\end{equation*}
+Historical shares outstanding are stored in companion CSV files (\texttt{<TICKER>\_shares\_outstanding.csv}) for all 20 NASDAQ stocks and 5 of the 6 ETFs (excluding \texttt{XLC}):
+\begin{equation*}
+    \text{Shares Record} = \left\{\text{Date}, \text{Shares\_Outstanding}\right\}
+\end{equation*}
+
+The preprocessing script \texttt{src/merge\_raw\_data.py} performs a left-join between each price CSV and its companion shares file matched on the exact \texttt{Date} key, renaming \texttt{Shares\_Outstanding} to \texttt{share\_outstanding} and exporting consolidated tables into \texttt{data/processed/}. A strict non-imputation policy is enforced: \emph{no forward filling, interpolation, or conflict resolution of shares outstanding is performed}. Multiple shares records on the same \texttt{Date} produce corresponding repeated rows for downstream conflict auditing, while dates without a shares record remain null.
+
+\subsubsection{Trading Calendars and Session Alignment}
+A major vulnerability in financial machine learning pipelines is the naive assumption of continuous calendar time. Equity markets operate on discrete, irregular session schedules interrupted by weekends, public holidays, and unexpected exchange halts.
+
+Our pipeline enforces rigorous calendar alignment:
+\begin{itemize}
+    \item \textbf{US Session Calendar:} Aligned strictly to the official New York Stock Exchange calendar (\texttt{XNYS}), with all timestamps standardized to timezone-naive dates.
+    \item \textbf{Reindexing Policy:} Each stock's historical time series is reindexed against the official \texttt{XNYS} session calendar. Missing sessions are explicitly retained as null rows rather than compressed or dropped. This guarantees that rolling window computations (e.g., 20-session moving averages) span the exact physical trading duration across all candidate assets.
+    \item \textbf{Point-in-Time Cutoff:} All features for decision date $t$ are constructed exclusively using information available at or before market close on date $t$.
+\end{itemize}
 
 \subsection{Data-quality Checks and Missing Values}
 \label{subsec:04-data-and-preprocessing-3}
-\placeholder{Describe checks for duplicates, gaps, invalid prices, warm-up, and suspended trading.}
+
+To safeguard against garbage-in, garbage-out failure modes, all ingested datasets pass through an automated four-stage data quality audit:
+
+\begin{enumerate}
+    \item \textbf{Primary Key Uniqueness:} The compound key $(market, date\_id, ticker\_id)$ must be strictly unique across all processed tables. Duplicate timestamps for the same asset are rejected immediately.
+    \item \textbf{Physical Price Consistency Constraints:} Every price record must satisfy fundamental arbitrage-free boundary constraints:
+    \begin{equation}
+        \text{Low} \le \min(\text{Open}, \text{Close}) \le \max(\text{Open}, \text{Close}) \le \text{High}
+        \label{eq:price_boundary_check}
+    \end{equation}
+    All prices ($\text{Open}, \text{High}, \text{Low}, \text{Close}, \text{Adj Close}$) must be strictly positive ($> 0$), and trading volume must be non-negative ($\ge 0$) in the feature pipeline (with strict positivity $> 0$ required in the EDA outcome audit and for \texttt{U24} zero-return checks). Records violating these physical boundaries are quarantined.
+    \item \textbf{Duplicate-Conflict Auditing:} Because \texttt{src/merge\_raw\_data.py} retains all matches when multiple shares-outstanding rows share a single \texttt{Date} (present across all 20 NASDAQ shares CSVs), the consolidated US Parquet panel flags 1,210 \texttt{duplicate\_conflict} rows across the full 33,480-row dataset. At signal dates, flagged conflict rows are excluded from feature and query eligibility (\texttt{\_eligible = False}); during EDA target auditing, 98 flagged slots within 2020--2022 whose observed OHLCV matched raw CSVs were recovered solely to complete forward open-to-open target paths.
+    \item \textbf{Lookback Warm-up Requirements:} Generating rolling 20-session statistics (e.g., 20-day volatility, moving averages, Bollinger Bands) and populating a 60-session historical sequence requires up to \textbf{80 consecutive valid sessions} prior to date $t$ (20 sessions for rolling indicators plus 60 sessions for the GRU lookback window, matching the 60+20 window also used by residual momentum \texttt{U38}). Tickers with insufficient historical listings or missing-session gaps are masked out with $\mathbf{M}_{\text{valid}} = \text{False}$.
+\end{enumerate}
 
 \subsection{Target Construction and Label Availability}
 \label{subsec:04-data-and-preprocessing-4}
-\placeholder{Document target generation and label end dates separately from model inputs.}
+
+Targets are constructed strictly separate from model input features following the mathematical formulations detailed in Section~\ref{subsec:03-problem-formulation-and-requirements-2}:
+\begin{enumerate}
+    \item \textbf{Forward Return ($R_{i, t}^{(h)}$):} Computed from split-adjusted open prices between entry session $t+1$ and exit session $t+h+1$ via Eq.~\eqref{eq:cumulative_return}.
+    \item \textbf{Forward Volatility ($\sigma_{i, t}^{(h)}$) and Log-Volatility ($v_{i, t}^{(h)}$):} Computed from sample standard deviations of daily open-to-open returns over the holding window via Eqs.~\eqref{eq:realized_volatility} and~\eqref{eq:log_volatility}.
+    \item \textbf{Risk-Adjusted Quality ($q_{i, t}$):} Computed using the training-fitted volatility floor via Eq.~\eqref{eq:risk_adjusted_q}.
+    \item \textbf{Ordinal Relevance ($y_{i, t} \in \{0, 1, 2\}$):} Derived by query-local percentile bucketing (top 20\%, middle 60\%, bottom 20\%) via Eq.~\eqref{eq:relevance_bucketing}.
+\end{enumerate}
+
+\paragraph{Label Availability Horizon Cutoff:}
+A crucial structural boundary in quantitative pipelines is the difference between \emph{feature availability} and \emph{target availability}. While input features for signal date $t$ are known at close of date $t$, the realization of target labels requires waiting until session $t + h + 1$. Consequently, if the dataset ends at session $T_{\text{max}}$, valid training supervision can only exist up to session:
+\begin{equation}
+    t_{\text{label\_cutoff}} = T_{\text{max}} - (h + 1)
+    \label{eq:label_cutoff}
+\end{equation}
+For all signal dates $t > t_{\text{label\_cutoff}}$, the forward targets are unobserved. In our pipeline, \texttt{ModelInputs} remain fully valid for generating live inference rankings on these recent dates, while their task masks in \texttt{MultitaskTargets} are set to $\text{False}$, preventing unobserved future labels from corrupting training loss calculations.
 
 \subsection{Chronological Splits and Purging}
 \label{subsec:04-data-and-preprocessing-5}
-\placeholder{Specify train, validation, and test boundaries and removal of labels overlapping later splits.}
+
+A well-documented pitfall in financial machine learning is the use of randomized $K$-fold cross-validation. Shuffling financial data across time leaks future market regime information into the past, producing deceptively optimistic performance that fails catastrophically out-of-sample~\cite{lopezdeprado2018advances}. 
+
+To guarantee valid out-of-sample evaluation, we enforce strict \textbf{walk-forward chronological splits} as defined in \texttt{DEFAULT\_SPLITS} (\texttt{stock\_ranking.backtesting.splits}):
+\begin{equation}
+    \mathcal{T}_{\text{train}}\text{ (2020--2022)} < \mathcal{T}_{\text{val}}\text{ (2023)} < \mathcal{T}_{\text{test}}\text{ (2024--2025)}
+\end{equation}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.15cm, y=1cm, >=Stealth, font=\small]
+    % Time axis
+    \draw[->, thick] (0, 0) -- (12.5, 0) node[right] {\textbf{Time}};
+    
+    % Train partition
+    \fill[blue!15, rounded corners=2pt] (0.2, 0.3) rectangle (5.4, 1.7);
+    \node[blue!90!black, font=\bfseries] at (2.8, 1.2) {Training (2020--2022)};
+    \node[blue!80!black, font=\scriptsize] at (2.8, 0.6) {Fits scalers, transforms, models};
+    
+    % Purged region
+    \fill[red!20, rounded corners=2pt] (5.4, 0.3) rectangle (6.4, 1.7);
+    \node[red!90!black, font=\bfseries, align=center] at (5.9, 1.2) {Purged\\$h$ sess.};
+    \node[red!80!black, font=\tiny, align=center] at (5.9, 0.5) {Label crosses\\split end};
+    
+    % Split boundary line
+    \draw[thick, dashed, red!80!black] (6.4, 2.1) -- (6.4, -0.4) node[below=2pt, font=\scriptsize\bfseries] {$t_{\text{split}}$};
+    
+    % Validation partition
+    \fill[teal!15, rounded corners=2pt] (6.4, 0.3) rectangle (9.0, 1.7);
+    \node[teal!90!black, font=\bfseries] at (7.7, 1.2) {Val (2023)};
+    \node[teal!80!black, font=\scriptsize] at (7.7, 0.6) {Early stopping};
+    
+    % Test partition
+    \fill[purple!12, rounded corners=2pt] (9.1, 0.3) rectangle (11.8, 1.7);
+    \node[purple!80!black, font=\bfseries] at (10.45, 1.2) {Test (2024--2025)};
+    \node[purple!80!black, font=\scriptsize] at (10.45, 0.6) {Holdout backtest};
+    
+    % Dimension ticks
+    \draw[thick] (0.2, 0.1) -- (0.2, -0.1) node[below=2pt, font=\scriptsize] {2020-01-01};
+    \draw[thick] (11.8, 0.1) -- (11.8, -0.1) node[below=2pt, font=\scriptsize] {2025-12-31};
+\end{tikzpicture}
+\caption{Chronological data splitting (\texttt{DEFAULT\_SPLITS}) with label purging to prevent forward leakage.}\label{fig:purging_mechanism}
+\end{figure}
+
+\paragraph{Label Purging Mechanism:}
+Even with chronological splitting, subtle lookahead leakage can occur across split boundaries if targets overlap. Consider a split ending on date $t_{\text{end}}$ (such as \texttt{2022-12-31} for training or \texttt{2023-12-31} for validation). A signal generated at calendar index $\tau$ has a holding window ending at session index $\tau + h + 1$, denoted $t_{\text{label\_end}}(\tau) = \text{calendar}[\tau + h + 1]$. Whenever $t_{\text{label\_end}}(\tau)$ falls after $t_{\text{end}}$, the realized label depends on prices from the subsequent split.
+
+Following the purging methodology of de Prado~\cite{lopezdeprado2018advances} and implemented in \texttt{make\_split\_manifest} (\texttt{stock\_ranking.backtesting.splits}), we eliminate cross-split target overlap by flagging and purging every query whose label exit date crosses its split end boundary:
+\begin{equation}
+    \text{Purge Condition:} \quad \text{Purge signal date } t \text{ if } t_{\text{label\_end}}(t) > t_{\text{split\_end}} \text{ or } t_{\text{label\_end}}(t) \text{ is unobserved}
+    \label{eq:purging_rule}
+\end{equation}
+Causal historical price windows from earlier partitions remain allowed when constructing rolling features for later splits, while cross-boundary target supervision is strictly blocked (Figure~\ref{fig:purging_mechanism}).
 
 \subsection{Preprocessing and Dataset Versioning}
 \label{subsec:04-data-and-preprocessing-6}
-\placeholder{Define training-only fitting of transforms and the data manifest saved with each fold.}
+
+To maintain strict reproducibility and prevent data leakage, all preprocessing transformations are fitted exclusively on training data and stored in versioned artifacts.
+
+\subsubsection{Train-Fitted Feature Scaling}
+Our \texttt{FeatureScaler} (\texttt{stock\_ranking.features.engineering}) populates the four standardized snapshot features (\texttt{C01}, \texttt{C02}, \texttt{C03}, and \texttt{C05}) from their underlying raw temporal counterparts (\texttt{T01}, \texttt{T02}, \texttt{T03}, and \texttt{T04}) using frozen per-market training statistics ($\text{ddof}=0$):
+\begin{equation}
+    \tilde{x}_{i, t} = \frac{x_{i, t} - \mu_{\text{train}}}{\sigma_{\text{train}} + \epsilon}
+    \label{eq:feature_scaling}
+\end{equation}
+where $\epsilon = 10^{-8}$ prevents numerical zero division. The mean $\mu_{\text{train}}$ and standard deviation $\sigma_{\text{train}}$ are computed strictly within $[t_{\text{train\_start}}, t_{\text{train\_end}}]$ on US observations, and persisted separately via \texttt{FeatureScaler.save()}. Validation and test sets are transformed using these frozen statistics without re-fitting.
+
+\subsubsection{Train-Fitted Target Transforms}
+Similarly, the \texttt{TargetTransforms} container stores the four normalization parameters:
+\begin{equation*}
+    \text{TargetTransforms} = \left\{\mu_R^{\text{train}}, \sigma_R^{\text{train}}, \mu_v^{\text{train}}, \sigma_v^{\text{train}}\right\}
+\end{equation*}
+computed strictly from valid training labels in the current fold. The volatility floor $\text{floor} = \max\left(\text{quantile}_{0.05}\left(\boldsymbol{\sigma}^{\text{train}}\right), 10^{-8}\right)$ is likewise derived from the training fold and stored in \texttt{InferenceConfig}.
+
+\subsubsection{Dataset Versioning and Manifest}
+Every exported model checkpoint is coupled with an \texttt{InferenceManifest} (\texttt{stock\_ranking.inference.contracts}) and split metadata to guarantee provenance:
+\begin{itemize}
+    \item \texttt{model\_version}, \texttt{data\_version}, \texttt{fold\_id}, and target \texttt{horizon} identifiers.
+    \item Complete \texttt{FeatureSchema}: exact tuple and order of \texttt{temporal\_features} (10 IDs), \texttt{snapshot\_features} (38 IDs), and \texttt{lookback} sequence length $L = 60$.
+    \item Serialized \texttt{TargetTransforms} and \texttt{InferenceConfig} inside the atomic \texttt{.pt} checkpoint, complemented by saved \texttt{FeatureScaler} JSON statistics and \texttt{make\_split\_manifest} split/purge boundaries.
+\end{itemize}
 
 \subsection{Exploratory Data Analysis}
 \label{subsec:04-data-and-preprocessing-7}
-\placeholder{Reserve data coverage, quality summaries, and descriptive plots until actual data are available.}
+
+We conduct comprehensive exploratory data analysis (documented in \texttt{notebooks/EDA\_new.ipynb} and \texttt{notebooks/README\_EDA\_new.md}) to answer two foundational empirical questions:
+\begin{enumerate}
+    \item How does data quality and coverage compare between candidate markets, and what universe selection policy should be adopted?
+    \item Which candidate holding horizon $h \in \{5, 10, 20\}$ trading sessions exhibits the strongest signal predictability and ranking stability on the US dataset?
+\end{enumerate}
+
+\subsubsection{Data Coverage and Quality Audit}
+We audited full-file diagnostics as well as coverage across the 2020--2022 exploratory window (14 focal features across return/trend, risk, liquidity, and context groups):
+\begin{itemize}
+    \item \textbf{Full-File Price Audit:} Raw US CSVs (33,480 rows across 20 stocks, 2020-01-02 to 2026-08-31) contain zero failed OHLCV checks and zero zero-volume rows, while the US Parquet panel records 1,210 \texttt{duplicate\_conflict} flags. In contrast, raw VN CSVs (49,215 rows across 30 stocks) contain 3,315 zero-volume rows (peaking at 22.4\% in 2021 Q3) and 3,343 failed price/volume checks, while the VN Parquet panel (47,160 rows) flags 534 duplicate conflicts, 22 missing sessions, and 1,238 source zero-volume rows.
+    \item \textbf{Shared-Session Coverage (2020--2022):} Across 727 shared trading sessions (14,540 US and 21,810 VN stock-sessions), the US market achieves \textbf{99.35\% usable prices} (14,446 rows) and \textbf{86.87\% complete rows} (12,631 rows with finite focal features), whereas VN30 achieves only 86.79\% usable prices (18,928 rows) and \textbf{49.47\% complete rows} (10,789 rows)---a \textbf{37.4 percentage-point gap}. Across all 1,608 shared sessions in the full files, complete-row coverage remains higher in US (64.66\%) than in VN (54.81\%).
+\end{itemize}
+This audit confirmed that the \textbf{US NASDAQ universe} provides the clean, high-coverage environment necessary for rigorous quantitative modeling, justifying our scope restriction to US equities for downstream training and backtesting.
+
+\subsubsection{Empirical Horizon Selection Study \texorpdfstring{($h \in \{5, 10, 20\}$)}{(h in {5, 10, 20})}}
+To select the primary holding horizon $h$, we analyze outcome coverage, pairwise separability ($|q_i - q_j| \ge 0.10$), context robustness, and multi-year feature correlation stability across candidate horizons $h \in \{5, 10, 20\}$ sessions on a matched US common cohort in 2020--2022. Requiring at least 10 complete stocks per session and full outcome maturity through 2022-12-31 for every horizon yields \textbf{694 qualified dates and 12,560 common stock-session observations} (after restoring 98 raw-verified conflict slots for target paths; Parquet-only evaluation yields 673 matched dates).
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{|l|c|c|c|c|c|X|}
+\hline
+\textbf{Horizon} & \textbf{Matched} & \textbf{Median} & \textbf{Weakest} & \textbf{Weakest} & \textbf{Stable} & \textbf{Empirical Verdict} \\
+ & \textbf{Dates} & \textbf{Score IQR} & \textbf{Year (\%)} & \textbf{Context (\%)} & \textbf{Feature} & \\ \hline
+\textbf{$h = 5$} & 694 & \textbf{0.8578} & \textbf{90.64} & \textbf{91.15} & \textbf{0.0099} & \textbf{Selected Primary Horizon:} Highest robust pair share, strongest stable-feature score, fastest non-overlapping feedback. \\ \hline
+\textbf{$h = 10$} & 694 & 0.8073 & 90.21 & 90.66 & 0.0090 & Slightly lower dispersion (IQR) and weaker pair separability across contexts. \\ \hline
+\textbf{$h = 20$} & 694 & 0.8451 & 90.28 & 90.70 & 0.0081 & Lower stable-feature score and $4\times$ fewer non-overlapping evaluation blocks. \\ \hline
+\end{tabularx}
+\caption{Empirical horizon comparison on the common US matched cohort (694 dates, 12,560 stock-sessions, 2020--2022; \texttt{notebooks/EDA\_new.ipynb}).}\label{table:horizon_comparison}
+\end{table}
+
+The findings from Table~\ref{table:horizon_comparison} establish the following insights:
+\begin{itemize}
+    \item \textbf{Pairwise Outcome Separability:} Pair separability measures the daily percentage of stock pairs $(s_i, s_j)$ whose realized quality scores satisfy $|q_i - q_j| \ge 0.10$. Across all four market-context regimes (low/high return dispersion and low/high positive breadth), separability remains above $90\%$, with $h = 5$ achieving both the highest weakest-context share ($91.15\%$) and highest robust pair share ($90.64\%$, defined as the minimum of weakest year and weakest context).
+    \item \textbf{Weak Feature Associations and Sign Stability:} Individual daily Spearman correlations between single features and future realized $q$ are modest (maximum absolute mean correlation of $0.081$), underscoring why multivariate deep modeling is needed beyond single-factor heuristics. Weighing features that retain consistent annual correlation signs across 2020--2022 produces the highest stable-feature score at $h = 5$ ($0.0099$ vs.\ $0.0090$ at $h=10$ and $0.0081$ at $h=20$).
+    \item \textbf{Statistical Power and Effective Sample Size:} Weekly rebalancing ($h = 5$) yields $4\times$ more non-overlapping evaluation windows than a 20-session horizon over the same out-of-sample test span, improving statistical confidence during backtesting.
+    \item \textbf{Sensitivity Robustness:} Repeating the selection rule under alternative volatility floors ($P_2$ and $P_{10}$ instead of $P_5$) and on Parquet-only paths without raw conflict recovery (673 dates) consistently selects $h = 5$ sessions.
+\end{itemize}
+
+\textbf{Conclusion:} Based on the predeclared EDA selection evidence, \textbf{$h = 5$ trading sessions (1 trading week)} is selected as the primary investment horizon for model training, validation, and portfolio backtesting throughout this project.

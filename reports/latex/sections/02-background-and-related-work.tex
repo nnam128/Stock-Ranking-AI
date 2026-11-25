@@ -1,23 +1,158 @@
-% Outline only. Replace each prompt when evidence and content are ready.
 \section{Background and Related Work}
 \label{sec:background-and-related-work}
 
 \subsection{Stock Ranking and Risk-aware Prediction}
 \label{subsec:02-background-and-related-work-1}
-\placeholder{Introduce cross-sectional ranking, return, volatility, and the chosen risk-aware objective.}
+
+Quantitative equity selection strategies are broadly divided into two modeling paradigms: \texttt{time-series forecasting} and \texttt{cross-sectional ranking}. In time-series forecasting, an independent model is estimated for each asset to predict its absolute price path or future percentage return. According to the Arbitrage Pricing Theory (APT) and multi-factor asset pricing models~\cite{fama1993common}, the total return $R_{i, t}$ of asset $i$ at time $t$ can be decomposed into systematic factor exposures and an idiosyncratic alpha component:
+\begin{equation}
+    R_{i, t} = \alpha_{i, t} + \boldsymbol{\beta}_{i, t}^\top \mathbf{F}_t + \epsilon_{i, t}
+    \label{eq:factor_decomposition}
+\end{equation}
+where $\mathbf{F}_t$ represents market-wide macroeconomic factors (e.g., market risk premium, size, value, momentum), $\boldsymbol{\beta}_{i, t}$ denotes asset-specific factor loadings, and $\alpha_{i, t}$ represents the abnormal excess return. Because $\boldsymbol{\beta}_{i, t}^\top \mathbf{F}_t$ typically dominates total variance, independent time-series models often expend substantial capacity learning macro-market drift rather than asset-specific outperformance.
+
+Cross-sectional ranking circumvents this fundamental difficulty by standardizing the target space across the contemporaneous universe $\mathcal{U}_t = \{s_1, \dots, s_N\}$ at trading session $t$. By comparing candidate assets relative to their peers at the exact same decision cutoff, market-wide factor shocks are naturally netted out, enabling the learning system to isolate relative cross-sectional alpha $\alpha_{i, t}$~\cite{jegadeesh1993returns}.
+
+However, conventional stock-ranking algorithms focus almost exclusively on predicting raw future return. In financial practice, maximizing raw return without penalizing risk leads to severe portfolio vulnerabilities. Stocks with the highest predicted returns are frequently high-beta, highly volatile, or distressed assets prone to catastrophic drawdowns~\cite{markowitz1952portfolio}. Modern Portfolio Theory establishes that investors seek to maximize risk-adjusted performance, quantified by the Sharpe ratio~\cite{sharpe1966mutual,sharpe1994sharpe}:
+\begin{equation}
+    \text{SR} = \frac{\mathbb{E}[R - R_f]}{\sigma(R)}
+    \label{eq:sharpe_ratio}
+\end{equation}
+where $R_f$ is the risk-free return and $\sigma(R)$ is return volatility.
+
+Translating this portfolio-level principle to the asset-selection grain, we define the forward risk-adjusted quality target $q_{i, t}$ over a holding horizon $h$:
+\begin{equation}
+    q_{i, t} = \frac{R_{i, t}^{(h)} - R_f}{\max\left(\sigma_{i, t}^{(h)}, \text{floor}\right)}
+    \label{eq:realized_q_definition}
+\end{equation}
+where $R_{i, t}^{(h)}$ is the cumulative forward open-to-open log return, and $\sigma_{i, t}^{(h)}$ is the $h$-session realized volatility (the sample standard deviation of daily open-to-open returns over $\{t+1, \dots, t+h+1\}$, scaled by $\sqrt{h}$). 
+
+A critical practical challenge in computing Eq.~\eqref{eq:realized_q_definition} is numerical instability: during periods of suspended trading, price-limit locks, or low liquidity, realized volatility $\sigma_{i, t}^{(h)}$ may approach zero, causing $q_{i, t}$ to diverge to infinity. To prevent uninformative outliers from corrupting ranking loss gradients, we introduce an explicit, strictly positive volatility threshold $\text{floor} = \max(\text{quantile}_{0.05}(\sigma^{\text{train}}), 10^{-8})$, fitted strictly on the training partition. This formulation ensures that $q_{i, t}$ remains well-behaved, finite, and economically interpretable across all market conditions.
 
 \subsection{Learning to Rank}
 \label{subsec:02-background-and-related-work-2}
-\placeholder{Explain query-based ranking and pairwise learning objectives.}
+
+Learning-to-Rank (LTR) originated in information retrieval (IR) to optimize the ordering of retrieved documents given a search query~\cite{burges2005learning,burges2010lambdarank}. In the quantitative equity domain, an exact structural analogy exists:
+\begin{itemize}
+    \item A \textbf{query} corresponds to a specific market decision date $t$.
+    \item The \textbf{documents} associated with the query correspond to the active, eligible candidate stocks $\mathcal{U}_t = \{s_1, \dots, s_N\}$ available for investment at date $t$.
+    \item The \textbf{relevance label} $y_{i, t}$ corresponds to the discrete performance tier derived from the realized risk-adjusted quality $q_{i, t}$.
+\end{itemize}
+
+LTR methodologies are traditionally classified into three categories based on loss representation:
+\begin{enumerate}
+    \item \textbf{Pointwise Approaches:} Treat each stock independently, regressing scores against targets using Mean Squared Error (MSE) or Huber loss. Pointwise losses completely ignore the relative order of assets within the cross-section.
+    \item \textbf{Pairwise Approaches:} Frame ranking as binary classification over pairs of items $(s_i, s_j)$ within the same query. Algorithms such as RankNet~\cite{burges2005learning} minimize the cross-entropy of predicted pairwise preference probabilities using the logistic sigmoid function $\sigma(\hat{s}_i - \hat{s}_j) = \frac{1}{1 + e^{-(\hat{s}_i - \hat{s}_j)}}$. However, standard pairwise loss treats a ranking mistake between the 1st and 2nd assets identically to a mistake between the 99th and 100th assets, whereas portfolio managers care primarily about Top-$K$ precision.
+    \item \textbf{Listwise Approaches and LambdaRank:} Directly optimize non-smooth, non-differentiable ranking metrics computed over the entire ordered list, most notably Normalized Discounted Cumulative Gain ($\text{NDCG}@K$)~\cite{burges2010lambdarank}.
+\end{enumerate}
+
+For a query with $N$ items, given relevance labels $\mathbf{y} \in \mathbb{R}^N$ and an induced ranking permutation $\pi$ where $\pi(i)$ is the rank position assigned to item $i$ (with 1 being best), the Discounted Cumulative Gain at rank truncation $K$ is defined as:
+\begin{equation}
+    \text{DCG}@K = \sum_{r=1}^K \frac{g\left(y_{\pi^{-1}(r)}\right)}{\log_2(r + 1)}
+    \label{eq:dcg_definition}
+\end{equation}
+where $g(y)$ is the gain function. The Normalized DCG is given by $\text{NDCG}@K = \frac{\text{DCG}@K}{\text{IDCG}@K}$, where $\text{IDCG}@K$ is the Ideal DCG obtained by sorting items by their true relevance labels in descending order.
+
+Because $\text{NDCG}@K$ is a step function with zero gradients almost everywhere, standard gradient descent cannot be applied directly. LambdaRank~\cite{burges2010lambdarank} resolves this by defining an implicit virtual gradient (the ``lambda gradient'') for each pair $(s_i, s_j)$ where $y_i > y_j$:
+\begin{equation}
+    \lambda_{ij} = \frac{\partial \mathcal{C}_{ij}}{\partial (\hat{s}_i - \hat{s}_j)} = -\frac{\rho_{ij}}{1 + e^{\hat{s}_i - \hat{s}_j}} |\Delta\text{NDCG}_{ij}|
+    \label{eq:lambda_gradient}
+\end{equation}
+where $|\Delta\text{NDCG}_{ij}|$ is the absolute change in $\text{NDCG}@K$ incurred by swapping the ranked positions of item $i$ and item $j$ while holding all other items fixed.
+
+In our framework, we implement a fully differentiable Pairwise LambdaRank loss. Let $\mathcal{P}_t = \{(i, j) \mid y_i > y_j\}$ denote the set of pairs with strictly distinct relevance within query $t$. The loss is defined as:
+\begin{equation}
+    \mathcal{L}_{\text{rank}} = \frac{1}{\sum_{(i, j) \in \mathcal{P}_t} w_{ij}} \sum_{(i, j) \in \mathcal{P}_t} w_{ij} \ln\left(1 + e^{-(\hat{s}_i - \hat{s}_j)}\right)
+    \label{eq:pairwise_ndcg_loss}
+\end{equation}
+where the pair weight $w_{ij}$ is dynamically computed from detached rank positions:
+\begin{equation}
+    w_{ij} = \frac{|(g_i - g_j)(D(r_i) - D(r_j))|}{\text{IDCG}@K}
+    \label{eq:pair_weights}
+\end{equation}
+with linear gain $g(y) = y$, discount $D(r) = \frac{1}{\log_2(r+1)}$ for $r \le K$ (and $0$ for $r > K$), and $r_i$ denoting the 1-based rank of stock $i$ sorted descending by predicted score $\hat{s}$. By scaling logistic pair losses by $|\Delta\text{NDCG}_{ij}|$, the neural network focuses gradient updates on pairs that directly impact Top-$K$ portfolio selection.
 
 \subsection{Multi-task Learning}
 \label{subsec:02-background-and-related-work-3}
-\placeholder{Discuss shared representations, auxiliary tasks, and possible task conflicts.}
+
+Multi-Task Learning (MTL) improves generalization performance by learning multiple related tasks simultaneously using a shared representation, acting as an inductive bias that regularizes parameter search~\cite{caruana1997multitask,ruder2017overview}. 
+
+In financial machine learning, MTL provides compelling theoretical advantages:
+\begin{itemize}
+    \item \textbf{Representation Regularization against Noise:} Financial returns are notoriously noisy, making pure ranking models susceptible to overfitting spurious cross-sectional correlations. Simultaneously forcing the shared feature extractor to predict future return magnitude and volatility persistence acts as a powerful regularizer.
+    \item \textbf{Exploiting Volatility Clustering:} While stock returns exhibit low autocorrelation, volatility exhibits strong persistent clustering over time, well-modeled by ARCH/GARCH processes~\cite{engle1982autoregressive,bollerslev1986generalized}. A shared representation leverages predictable volatility structures to anchor noisier return and ranking representations.
+    \item \textbf{Shared Feature Representations:} Return, volatility, and risk-adjusted ranking rely on overlapping underlying signals: volume spikes, momentum breakouts, moving average distances, and cross-sectional breadth. Hard parameter sharing ensures that the neural backbone extracts compact, multi-purpose latent embeddings.
+\end{itemize}
+
+Despite these advantages, multi-task learning can encounter \emph{negative transfer} or task conflict if gradient magnitudes from one task overpower the others, or if task directions pull shared weights into contradictory sub-spaces~\cite{ruder2017overview}. In our architecture, negative transfer is mitigated through four structural design decisions:
+\begin{enumerate}
+    \item \textbf{Decoupled Multi-layer Prediction Heads:} Rather than attaching linear readouts directly to the shared embedding, each task maintains an independent Multi-Layer Perceptron (MLP) head with dedicated parameters.
+    \item \textbf{Target Standardization:} Regression targets are standardized to zero mean and unit variance using training-fold statistics, ensuring compatible numeric scales.
+    \item \textbf{Independent Task-Loss Masking:} Tickers missing a specific label are masked out exclusively from that task's loss without invalidating other tasks or removing valid tokens from the Transformer context.
+    \item \textbf{Parametric Loss Weighting:} The aggregate loss scales task losses via dedicated hyperparameters ($\lambda_{\text{ret}}, \lambda_{\text{vol}}, \lambda_{\text{rank}}$) that remain strictly isolated from inference rank fusion weights.
+\end{enumerate}
 
 \subsection{GRU and Transformer Encoders}
 \label{subsec:02-background-and-related-work-4}
-\placeholder{Review temporal encoding and attention across stocks with appropriate citations.}
+
+Capturing both sequential temporal dynamics and cross-sectional interactions requires specialized neural architectures. Our model combines Gated Recurrent Units (GRU)~\cite{cho2014gru} and Transformer Encoders~\cite{vaswani2017attention} in a parallel dual-branch configuration.
+
+\subsubsection{Temporal Modeling via Gated Recurrent Units}
+Recurrent Neural Networks (RNNs) process sequential inputs $\mathbf{x}_1, \dots, \mathbf{x}_L$. The Gated Recurrent Unit (GRU)~\cite{cho2014gru} addresses the vanishing and exploding gradient problems of standard RNNs through adaptive gating mechanisms:
+\begin{align}
+    \mathbf{r}_t &= \sigma\left(\mathbf{W}_r \mathbf{x}_t + \mathbf{U}_r \mathbf{h}_{t-1} + \mathbf{b}_r\right) \label{eq:gru_reset} \\
+    \mathbf{z}_t &= \sigma\left(\mathbf{W}_z \mathbf{x}_t + \mathbf{U}_z \mathbf{h}_{t-1} + \mathbf{b}_z\right) \label{eq:gru_update} \\
+    \tilde{\mathbf{h}}_t &= \tanh\left(\mathbf{W}_h \mathbf{x}_t + \mathbf{U}_h (\mathbf{r}_t \odot \mathbf{h}_{t-1}) + \mathbf{b}_h\right) \label{eq:gru_candidate} \\
+    \mathbf{h}_t &= (1 - \mathbf{z}_t) \odot \mathbf{h}_{t-1} + \mathbf{z}_t \odot \tilde{\mathbf{h}}_t \label{eq:gru_hidden}
+\end{align}
+where $\mathbf{r}_t$ is the reset gate, $\mathbf{z}_t$ is the update gate, $\tilde{\mathbf{h}}_t$ is the candidate activation, and $\mathbf{h}_t$ is the hidden state. Compared to Long Short-Term Memory (LSTM) networks, the GRU possesses fewer parameters, trains faster on moderate-sized financial datasets, and exhibits lower risk of overfitting while effectively capturing momentum, trend reversals, and volatility clustering over lookback windows ($L=60$ sessions). Crucially, the GRU parameters are \emph{shared identically across all stocks}, enforcing universal temporal feature representations.
+
+\subsubsection{Cross-Sectional Modeling via Unpositioned Self-Attention}
+While time has an inherent causal arrow, a cross-section of stocks on date $t$ possesses no natural spatial, alphabetical, or indexical ordering; it forms an \textbf{unordered set} of assets $\mathcal{U}_t = \{s_1, \dots, s_N\}$. A neural encoder operating over cross-sectional snapshots must satisfy \textbf{permutation equivariance}:
+\begin{equation}
+    f(\mathbf{P} \mathbf{X}) = \mathbf{P} f(\mathbf{X})
+    \label{eq:permutation_equivariance}
+\end{equation}
+for any permutation matrix $\mathbf{P} \in \{0, 1\}^{N \times N}$. If the order of tickers in the input tensor is permuted, the resulting representation vectors must permute identically without changing their values.
+
+Standard Transformers~\cite{vaswani2017attention} enforce sequence awareness by injecting positional encodings (sinusoidal or learned) into token projections. In our cross-sectional encoder, we \textbf{explicitly omit positional encodings}. The scaled dot-product multi-head self-attention mechanism computes:
+\begin{equation}
+    \text{Attention}(\mathbf{Q}, \mathbf{K}, \mathbf{V}) = \text{softmax}\left(\frac{\mathbf{Q}\mathbf{K}^\top}{\sqrt{d_k}} + \mathbf{M}_{\text{pad}}\right) \mathbf{V}
+    \label{eq:attention_softmax}
+\end{equation}
+Because matrix multiplication, row-wise softmax, and feedforward networks operate position-independently, self-attention without positional encodings is inherently permutation-equivariant~\cite{vaswani2017attention}. Each stock token attends to every peer stock in the market cross-section, dynamically calibrating its representation against market-wide dispersion, breadth, and sector movements.
+
+To support queries where certain tickers are missing or excluded, we apply a boolean key-padding mask $\mathbf{M}_{\text{pad}}$ where positions corresponding to invalid tickers are assigned $-\infty$ prior to the softmax computation:
+\begin{equation}
+    \mathbf{M}_{\text{pad}}[i, j] = \begin{cases} 0 & \text{if ticker } j \text{ is valid}, \\ -\infty & \text{if ticker } j \text{ is padding/invalid}. \end{cases}
+    \label{eq:key_padding_mask}
+\end{equation}
+This guarantees that invalid or inactive stocks exert zero influence on the attention weights of valid assets.
 
 \subsection{Related Stock-ranking Approaches}
 \label{subsec:02-background-and-related-work-5}
-\placeholder{Compare verified related work and clarify differences from the proposed parallel architecture.}
+
+Several machine learning architectures have been explored for financial asset ranking. Table~\ref{table:related_work_comparison} summarizes the structural differences between established paradigms and our proposed parallel multi-task model.
+
+\begin{table}[htbp]
+\centering
+\small
+\renewcommand{\arraystretch}{1.2}
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\linewidth}{|p{3cm}|p{3.2cm}|p{3.2cm}|X|}
+\hline
+\textbf{Methodology} & \textbf{Temporal Processing} & \textbf{Cross-Sectional Modeling} & \textbf{Ranking \& Loss Formulation} \\ \hline
+\textbf{LightGBM LambdaRank}~\cite{ke2017lightgbm} & Pre-computed rolling summary features (flattened) & None (evaluates items independently within query) & Pairwise LambdaRank on raw returns or Sharpe-like tiers \\ \hline
+\textbf{Relational GNNs} (e.g., RSR) & Sequential RNN or LSTM per node & Static graph convolution over industry/supply-chain links & Pointwise MSE or pairwise cross-entropy \\ \hline
+\textbf{Temporal Transformers} (e.g., PatchTST) & Self-attention across time steps & None (isolated per-stock univariate series) & Pointwise MSE return regression \\ \hline
+\textbf{Sequential Hierarchical} (e.g., StockMixer) & Recurrent/MLP temporal block feeding cross-sectional attention & Sequential staging (temporal representations feed Transformer) & Single-task pairwise or listwise ranking \\ \hline
+\textbf{Proposed Model} (Parallel Multi-Task) & Shared Temporal GRU over 3D tensor $[B, N, L, F_{\text{time}}]$ & Unpositioned Cross-Sectional Transformer over $[B, N, F_{\text{cross}}]$ & Multi-task: Huber Return, Huber Log-Vol, and Pairwise $\Delta$NDCG@$K$ \\ \hline
+\end{tabularx}
+\caption{Comparison of related stock-ranking architectures against the proposed model.}\label{table:related_work_comparison}
+\end{table}
+
+\textbf{Gradient Boosted Decision Trees (GBDTs):} LightGBM LambdaRank~\cite{ke2017lightgbm} remains the industrial gold standard for tabular ranking. While highly effective at learning non-linear feature splits, GBDTs cannot natively process 3D historical sequential tensors $[N, L, F]$ alongside dynamic cross-sectional attention. Instead, GBDTs rely on manual feature engineering to summarize time-series into static rolling metrics, discarding complex temporal trajectory shapes.
+
+\textbf{Relational Graph Neural Networks (GNNs):} Relational GCNs incorporate predefined corporate knowledge graphs (e.g., supply chain ties, shareholder relationships, sector taxonomies). However, relational GNNs suffer from two severe practical liabilities: first, corporate relationship data is notoriously sparse, expensive, and unavailable in frontier and emerging markets such as Vietnam; second, static graphs introduce forward lookahead bias if historical edge dates are unverified.
+
+\textbf{Proposed Parallel Architecture:} Rather than arranging temporal and cross-sectional encoders in a brittle sequential pipeline (where errors from the first stage propagate into the second), our model processes temporal history and cross-sectional context in \emph{parallel}. The dual representations are normalized independently via LayerNorm, fused through a non-linear projection, and optimized across three multi-task heads, followed by analytical risk score reconstruction and rank fusion at inference.
