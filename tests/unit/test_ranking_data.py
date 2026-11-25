@@ -84,6 +84,25 @@ def test_default_schema_is_47_features_and_splits_cannot_overlap():
                                 DateSplit("validation", "2021-01-01", "2022-01-01")))
 
 
+def test_optional_ohlcv_rank_inputs_preserve_dates_and_fit_no_future_statistics(panels):
+    from stock_ranking.features.contracts import OHLCV_INPUT_IDS, RANK_INPUT_IDS
+    features, prices, dates, config = panels
+    base = prepare_ranking_data(features, prices, dates, config)
+    cfg = replace(config, feature_ids=config.feature_ids+OHLCV_INPUT_IDS+RANK_INPUT_IDS)
+    extended = prepare_ranking_data(features, prices, dates, cfg)
+    for split in base.datasets:
+        np.testing.assert_array_equal(base.datasets[split].positions, extended.datasets[split].positions)
+    assert extended.target_transforms == base.target_transforms
+    for name in base.input_transforms.means:
+        assert extended.input_transforms.means[name] == base.input_transforms.means[name]
+        assert extended.input_transforms.scales[name] == base.input_transforms.scales[name]
+    future = features.copy()
+    future.loc[future.date_id >= dates[45], ["open", "high", "low", "close", "volume"]] *= 1000
+    changed = prepare_ranking_data(future, prices, dates, cfg)
+    assert changed.input_transforms == extended.input_transforms
+    assert changed.target_transforms == extended.target_transforms
+
+
 def test_purge_preserves_context_but_never_crosses_label_boundary(panels):
     features, prices, dates, config = panels
     data = prepare_ranking_data(features, prices, dates, config)

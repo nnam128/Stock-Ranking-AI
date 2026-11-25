@@ -62,6 +62,12 @@ FEATURE_NAMES = {
 TEMPORAL_IDS = tuple(key for key in FEATURE_NAMES if key.startswith("T"))
 SNAPSHOT_IDS = tuple(key for key in FEATURE_NAMES if not key.startswith("T"))
 ALL_FEATURE_IDS = TEMPORAL_IDS + SNAPSHOT_IDS
+# Opt-in model inputs. Keep the original catalog/default US47 schema unchanged.
+OHLCV_INPUT_IDS = tuple(f"P{i:02d}" for i in range(1, 6))
+RANK_INPUT_IDS = tuple(f"R{i:02d}" for i in range(1, 11))
+OPTIONAL_FEATURE_NAMES = dict(zip(OHLCV_INPUT_IDS,
+    ("log_open", "log_high", "log_low", "log_close", "log1p_volume"))) | {
+        f"R{i:02d}": f"percentile_rank_{FEATURE_NAMES[f'T{i:02d}']}" for i in range(1, 11)}
 SCALED_FEATURES = {"C01": "T01", "C02": "T02", "C03": "T03", "C05": "T04"}
 EXTERNAL_FEATURES = {
     "C10": "market_prices", "U06": "market_prices", "U38": "market_prices",
@@ -124,11 +130,12 @@ def make_feature_schema(
     lookback: int = 60, *, feature_ids: tuple[str, ...] = ALL_FEATURE_IDS
 ) -> FeatureSchema:
     """Select IDs explicitly; defaults retain all 48, including C04 = U02."""
-    if len(set(feature_ids)) != len(feature_ids) or set(feature_ids) - set(ALL_FEATURE_IDS):
+    allowed = set(ALL_FEATURE_IDS) | set(OPTIONAL_FEATURE_NAMES)
+    if len(set(feature_ids)) != len(feature_ids) or set(feature_ids) - allowed:
         raise ValueError("feature_ids must be unique IDs from the documented catalog")
     return FeatureSchema(
-        temporal_features=tuple(key for key in TEMPORAL_IDS if key in feature_ids),
-        snapshot_features=tuple(key for key in SNAPSHOT_IDS if key in feature_ids),
+        temporal_features=tuple(key for key in TEMPORAL_IDS + OHLCV_INPUT_IDS if key in feature_ids),
+        snapshot_features=tuple(key for key in SNAPSHOT_IDS + RANK_INPUT_IDS if key in feature_ids),
         lookback=lookback,
     )
 

@@ -46,8 +46,8 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     seed = config["seed"] if seed_override is None else seed_override
     if type(seed) is not int or seed < 0:
         raise ValueError("seed must be a nonnegative integer")
-    if initialization_scope not in ("all", "encoders"):
-        raise ValueError("initialization_scope must be all or encoders")
+    if initialization_scope not in ("all", "encoders", "expand_inputs"):
+        raise ValueError("initialization_scope must be all, encoders or expand_inputs")
     if seed_override is not None:
         dataset_overrides = {**(dataset_overrides or {}), "seed": seed}
     if head_mode == "return_volatility":
@@ -133,23 +133,27 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     if initialize_from is not None:
         source_path = Path(initialize_from)
         source = load_checkpoint(source_path, map_location=device)
-        if ((initialization_scope == "all" and source.model.branch_mode != branch_mode)
-                or source.manifest.feature_schema != data.feature_schema):
-            raise ValueError("Pretrained branch architecture and feature schema must match")
         source_inputs = InputTransforms.from_dict(json.loads((source_path.parent / "data/input_transforms.json").read_text()))
-        if source_inputs != data.input_transforms or source.postprocessor.transforms != data.target_transforms:
-            raise ValueError("Pretrained fold transforms must match the ablation fold")
-        attrs = ("temporal_encoder", "cross_sectional_encoder") + (("fusion",) if initialization_scope == "all" else ())
-        for attr in attrs:
-            destination_module = getattr(model, attr)
-            if destination_module is not None:
-                source_module = getattr(source.model, attr)
-                if source_module is None:
-                    raise ValueError(f"Source checkpoint has no {attr} to initialize")
-                destination_module.load_state_dict(source_module.state_dict(), strict=True)
-        if initialization_scope == "all":
-            for name, head in model.heads.items():
-                head.load_state_dict(source.model.heads[name].state_dict(), strict=True)
+        if initialization_scope == "expand_inputs":
+            from .input_expansion import initialize_expanded_inputs
+            resolved["input_expansion"] = initialize_expanded_inputs(model, source, data, source_inputs)
+        else:
+            if ((initialization_scope == "all" and source.model.branch_mode != branch_mode)
+                    or source.manifest.feature_schema != data.feature_schema):
+                raise ValueError("Pretrained branch architecture and feature schema must match")
+            if source_inputs != data.input_transforms or source.postprocessor.transforms != data.target_transforms:
+                raise ValueError("Pretrained fold transforms must match the ablation fold")
+            attrs = ("temporal_encoder", "cross_sectional_encoder") + (("fusion",) if initialization_scope == "all" else ())
+            for attr in attrs:
+                destination_module = getattr(model, attr)
+                if destination_module is not None:
+                    source_module = getattr(source.model, attr)
+                    if source_module is None:
+                        raise ValueError(f"Source checkpoint has no {attr} to initialize")
+                    destination_module.load_state_dict(source_module.state_dict(), strict=True)
+            if initialization_scope == "all":
+                for name, head in model.heads.items():
+                    head.load_state_dict(source.model.heads[name].state_dict(), strict=True)
         pretraining_summary = json.loads((source_path.parent / "pretraining_summary.json").read_text())
         pretraining_summary = {**pretraining_summary, "reused_checkpoint": str(source_path),
                                "source_checkpoint_sha256": hashlib.sha256(source_path.read_bytes()).hexdigest()}

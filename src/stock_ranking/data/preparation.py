@@ -9,7 +9,8 @@ import numpy as np
 import pandas as pd
 
 from stock_ranking.features import make_feature_schema
-from stock_ranking.features.contracts import SCALED_FEATURES
+from stock_ranking.features.contracts import SCALED_FEATURES, OPTIONAL_FEATURE_NAMES
+from stock_ranking.features.model_inputs import add_optional_model_inputs
 from stock_ranking.inference import FeatureSchema, InferenceConfig, TargetTransforms
 from stock_ranking.models import ModelConfig
 
@@ -92,6 +93,14 @@ class PreparedRankingData:
                 "floor_train_only": True,
             },
         }
+        optional = {name: OPTIONAL_FEATURE_NAMES[name] for name in self.config.feature_ids if name in OPTIONAL_FEATURE_NAMES}
+        if optional:
+            payloads["manifest.json"]["optional_model_inputs"] = {
+                "features": optional,
+                "ohlcv": "log stored positive O/H/L/C and log1p nonnegative valid volume, then train-only z-score",
+                "ranks": "(average ascending rank - 1)/(available stocks - 1), each market/date, ties averaged; singleton .5",
+                "rank_sources": "R01..R10 use current T01..T10, never forward targets or target masks",
+                "normalization": "Same retained-train fit histories as the base features"}
         for name, payload in payloads.items():
             (output / name).write_text(json.dumps(payload, indent=2, ensure_ascii=False)+"\n", encoding="utf-8")
 
@@ -128,6 +137,7 @@ def prepare_ranking_data(features, prices, sessions, config=None, *, signal_date
             or sessions.tz is not None or not sessions.is_monotonic_increasing):
         raise ValueError("Supply a unique, increasing, timezone-naive trading calendar")
     features = _validated_panel(features, config, sessions, "features")
+    features = add_optional_model_inputs(features, config.feature_ids)
     prices = _validated_panel(prices, config, sessions, "prices")
     schema = make_feature_schema(config.lookback, feature_ids=config.feature_ids)
     tickers = config.tickers
