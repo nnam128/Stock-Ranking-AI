@@ -1,0 +1,137 @@
+\section{Experiments, Ranking Evaluation, and Ablations}
+\label{sec: experiments}
+\subsection{Study Stages and Comparison Rules}
+The study evolved through several exploratory stages. A nine-cell
+horizon/lookback grid used matched 596 training dates and 229 validation dates
+with three-head models and seed 42. A 12-cell branch/head ablation at $L=h=20$
+then selected epochs by Spearman IC. Later return-only experiments used 655
+training queries, NDCG@10 selection, patience 5, and seeds 7/42. The final
+checkpoint is one of those later models, not the ablation's seed 42 epoch 7.
+
+Consequently, a difference between scores in different stages is not a
+controlled estimate of one architectural effect. Within-stage comparisons
+retain their original dates, labels, seed policy, and epoch-selection rules.
+The report separates one selected run from two-seed means and two-fold means.
+All later results remain subject to repeated validation and selection bias.
+
+\subsection{Ranking Metrics and Random Expectations}
+For predicted order $\pi $, linear-gain NDCG is
+\begin{equation}
+ \operatorname{NDCG@K}=
+ \frac{\sum_{k=1}^{K}y_{\pi(k)}/\log_2(k+1)}
+      {\sum_{k=1}^{K}y_{(k)}^\downarrow/\log_2(k+1)}.
+\end{equation}
+Scores are averaged by date rather than pooling ticker-date pairs. Full IC
+is Spearman correlation across 20 model scores and realized $q $ values. IC@10
+restricts correlation to the model-selected ten stocks, not the future true
+Top 10. Return-specific IC/NDCG use realized return labels and are explicitly
+distinguished from $q $-based metrics.
+
+For a uniform random permutation, every position has expected gain $\bar y $:
+\begin{equation}
+ \mathbb{E}[\operatorname{NDCG@K}]
+ =\frac{\bar y\sum_{k=1}^{K}1/\log_2(k+1)}
+ {\sum_{k=1}^{K}y_{(k)}^\downarrow/\log_2(k+1)}.
+\end{equation}
+With 20 distinct gains 0--19, random expectations are 0.54336 atK 5 and 0.60916
+atK 10. A random NDCG is therefore not expected to be zero. These baselines
+depend on the gain convention, cutoff, candidate count, and ties.
+
+\begin{table}[htbp]
+\centering\input{tables/final_ranking}
+\caption{Final checkpoint on 229 validation 2023 dates. The NDCG@10 value is the
+native selected score; the other rows retain the saved reference-label evaluation.}
+\label{tab: final-ranking}
+\end{table}
+The saved reference-label $q $ NDCG@10 is 0.640246, slightly different from native
+0.640221 because the reference volatility floor differs. Its delta versus
+random is 0.03109, with 20-session block-bootstrap 95\% CI
+$[-0.01636,0.07824]$. This interval includes zero and does not adjust for the
+preceding model/epoch search. The model has a modest measured ranking advantage;
+the evidence is not a confident generalization claim.
+
+\subsection{Horizon and Lookback Sweep}
+\begin{table}[htbp]
+\centering\input{tables/windows}
+\caption{Historical matched-date sweep, seed 42, three heads; entries are $q $ NDCG@10.}
+\label{tab: windows}
+\end{table}
+Horizon 20/lookback 120 has the largest NDCG in this grid,0.618875, only 0.000013
+above horizon 10/lookback 20. Their bootstrap difference includes zero. Horizon 20/
+lookback 20 has the largest mean IC among these matched trials,0.03508, and was
+retained for the branch/head study. The finalL 20/H20 choice should not be
+described as an overwhelming NDCG victory of that grid.
+
+\subsection{Encoder and Head Ablation: 12 Configurations}
+\begin{table}[htbp]
+\centering\input{tables/encoder_heads}
+\caption{Historical branch/task ablation: seed 42; $L=h=20$; 596 train and 229
+validation queries, patience 3, epochs selected by IC. Volatility-only ranks
+lower predicted volatility first; three heads use $q $/LTR fusion.}
+\label{tab: encoder-heads}
+\end{table}
+Parallel return-only is strongest in this retained ablation, NDCG@10=0.63898
+and IC=0.04597. Removing either branch lowers its measured ranking quality.
+The full parallel three-head model has NDCG@10=0.61767 and IC=0.03508.
+The paired IC improvement of return-only over three heads has 95\% CI
+$[-0.05150,0.08413]$, so the apparent advantage is not statistically resolved
+in this single-seed study. Volatility-only is a low-predicted-risk ordering
+rule and not a direct measurement of volatility-regression accuracy.
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{assets/window_encoder_ablation.pdf}
+\caption{Separate historical comparisons. A higher cell in one panel does not
+isolate a causal improvement relative to a cell in the other panel.}
+\end{figure}
+
+\subsection{Output-level Fusion}
+Two independently trained networks assign return/volatility to a GRU and LTR
+to a Transformer, then combine output ranks. The comparison uses six training
+runs across two seeds, the same 229 labeled dates, and fixed $\alpha=0.5$ for
+the primary comparison. The branches' separate epoch rules differ from the
+joint concat model's rule and are part of the compared protocols.
+\begin{table}[htbp]
+\centering\input{tables/fusion}
+\caption{Two-seed output-fusion versus three-head concat; common reference labels.}
+\end{table}
+Output fusion minus concat gives NDCG@10 delta $-0.02011$, with block 95\% CI
+$[-0.04374,0.00334]$. The split model does not show an improvement. Its
+slightly higher IC@10 does not justify changing the main metric after seeing
+the results. Neither row is the final return-only network.
+
+\subsection{Averaging, Tail Loss, and Selection Experiments}
+EMA(decay 0.99) and SWA average weights after epoch 5. A Huber-tail variant
+doubles the loss weight of stocks in the true-return Top 5, while ordinary
+Huber has weight 1. The comparison retains two seeds and separate 2022/2023
+training folds, with the same $q $ NDCG@10 epoch-selection rule.
+\begin{table}[htbp]
+\centering\input{tables/training_adaptations}
+\caption{Two-seed means. Rank Top 5 portfolio returns are independent annual
+backtests; ranking columns belong to that year's validation fold.}
+\label{tab: adaptations}
+\end{table}
+Tail weighting improves 2023 returns but worsens 2022 losses; EMA/SWA do not
+consistently outperform control. The widely discussed +154.30\% figure is
+tail2/seed 42/rank Top 5 in 2023, not the final model's multi-year result.
+It is not combined with the final checkpoint's NDCG or reported as a different
+period's return.
+
+Additional retrospective selection of epochs by portfolio return/Sharpe
+raises reused-validation results but selects directly on the quantity later
+reported. Quarterly walk-forward updating helps the 2022 regime in the
+retained runs but changes 2023 little, with seed-dependent effects. These
+experiments do not establish a universal improvement from adaptation.
+
+Soft-Spearman coefficients 0/0.01/0.05 and $q $ NDCG@10 versus return NDCG@5
+selection were also compared. Their historical means are supplied in
+Appendix \ref{app: supplement}; their control uses the tail-weighted candidate,
+not ordinary final Huber. The final seed 7 continuous return 216.50\% exceeds
+the retained seed 7 tail2 result 147.79\% and tail2-plus-soft-Spearman result
+167.72\%, but these already-inspected comparisons are exploratory.
+
+\subsection{Feature Inputs and Robustness}
+Section \ref{sec: features} reports the 16 OHLCV/rank runs. The 47-feature control
+has the highest four-run mean $q $ NDCG@10,0.63781; adding rank nearly ties it
+at 0.63763. All paired confidence intervals include zero. Selection remains
+fixed before later evaluation; because the winner is the baseline itself,
+the later selected/control rows are identical, not evidence of a feature gain.

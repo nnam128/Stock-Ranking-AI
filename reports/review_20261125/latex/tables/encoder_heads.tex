@@ -1,0 +1,19 @@
+\begingroup\small\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.16}
+\begin{tabularx}{\linewidth}{@{}Yrrrrr@{}}
+\toprule
+\textbf{Encoder / tasks} & \textbf{NDCG10} & \textbf{NDCG5} & \textbf{IC} & \textbf{IC@10} & \textbf{Params} \\
+\midrule
+parallel / Three heads & 0.61767 & 0.54389 & +0.03508 & -0.02125 & 618,755 \\
+parallel / Return & 0.63898 & 0.58607 & +0.04597 & +0.09176 & 598,017 \\
+parallel / Volatility & 0.56149 & 0.48421 & -0.09238 & -0.06968 & 598,017 \\
+parallel / LTR & 0.61840 & 0.54316 & +0.04226 & -0.04084 & 598,017 \\
+gru / Three heads & 0.59748 & 0.53219 & -0.05701 & +0.02141 & 200,707 \\
+gru / Return & 0.58251 & 0.50680 & -0.06626 & -0.04449 & 179,969 \\
+gru / Volatility & 0.56210 & 0.48396 & -0.09397 & -0.08112 & 179,969 \\
+gru / LTR & 0.58747 & 0.53660 & -0.06967 & +0.03496 & 179,969 \\
+transformer / Three heads & 0.59122 & 0.51151 & -0.04209 & -0.05814 & 449,283 \\
+transformer / Return & 0.62230 & 0.56438 & +0.00248 & +0.05079 & 428,545 \\
+transformer / Volatility & 0.56183 & 0.48005 & -0.09275 & -0.07492 & 428,545 \\
+transformer / LTR & 0.56960 & 0.48754 & -0.08216 & -0.08218 & 428,545 \\
+\bottomrule
+\end{tabularx}\endgroup

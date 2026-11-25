@@ -1,0 +1,16 @@
+{
+  "status": "verified",
+  "pdf_pages": 29,
+  "pdf_sha256": "2f9af0b19f009fe718c9104e318f4b09607427c5d77a5515a86a897c0a92bea8",
+  "source_archive_sha256": "1e9e23db814ab08de9900c464d4eea4627c85bc6e264662a04d5d20df0714a6d",
+  "source_files_hashes_verified": 65,
+  "compiled_from_extracted_zip": true,
+  "extracted_zip_pdf_text_identical": true,
+  "unresolved_references": false,
+  "visual_review": "All-page contact sheets and full-size architecture, ablation, portfolio, random, phase and feature pages inspected. Overlapping chart ticks corrected.",
+  "latex_overfull_boxes": false,
+  "root_readme_bytes": 0,
+  "old_report_pdf_sha256": "37524449161e713c62b77c12419e9d225bacc17800ca0919b505ecd3ef8d1a7f",
+  "model_or_strategy_changed": false,
+  "new_training_or_backtest": false
+}

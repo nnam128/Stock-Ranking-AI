@@ -1,0 +1,144 @@
+\section{Backtesting and Investment Baseline Comparisons}
+\label{sec: backtest}
+\subsection{Account, Execution, and Costs}
+The account starts with 100,000 currency units. For signed net share change
+$\Delta n_{t,i}$ and side $d=\operatorname{sign}(\Delta n_{t,i})$, execution is
+\begin{align}
+ P^{\mathrm{fill}}_{t,i}&=P^*_{t,i}(1+ds),\\
+ \mathrm{commission}_{t,i}&=c|\Delta n_{t,i}|P^{\mathrm{fill}}_{t,i},\\
+ C_t^+&=C_t^- -\sum_i\Delta n_{t,i}P^{\mathrm{fill}}_{t,i}
+                    -\sum_i\mathrm{commission}_{t,i},\\
+ N_t&=C_t^++\sum_i n_{t,i}P^*_{t,i}.
+\end{align}
+Commission $c $ and slippage $s $ are each 5 bps per side. Slippage is embedded in
+the fill price and is not deducted twice. A 60-step budget bisection makes new
+targets affordable after costs. Existing holdings in a retained name are
+netted, rather than forcibly sold and rebought in full. The account rejects
+material negative cash, nonpositive NAV, and missing quotes for held stocks.
+
+Valuations are session-open observations. Returns are
+$R_t=N_t/N_{t-1}-1$. With $n $ observed intervals, total return is
+$N_n/N_0-1$, CAGR is $(N_n/N_0)^{252/n}-1$, and annualized Sharpe is
+$\sqrt{252}(\bar R-r_{f,\mathrm{daily}})/\operatorname{std}(R;\mathrm{ddof}=1)$.
+The annual risk-free reference is 0. Maximum drawdown is the largest decline
+from the running NAV peak. Turnover sums both buy and sell notionals divided
+by pre-trade NAV, without a one-half factor. Primary coverage is 668 NAV rows
+and 667 return intervals.
+
+\subsection{Primary Continuous Results: 2024--August 2026}
+\begin{table}[htbp]
+\centering\input{tables/primary_backtest}
+\caption{Continuous original-calendar results after costs. Random mean/median
+are marginal summaries by metric, not one representative portfolio.}
+\label{tab: primary-backtest}
+\end{table}
+The finalized rank Top 5 model ends with 316,500.13, compared with 198,617.22 for
+rebalanced equal 20. Its total return advantage is \textbf{117.88 percentage
+points}, corresponding to approximately 59.35\% greater ending wealth from
+the same initial capital. Sharpe rises from 1.337 to 1.452, an increase of 0.115.
+Maximum drawdown worsens by 5.67 p.p., from 24.40\% to 30.07\%, and annualized
+volatility rises from 21.05\% to 33.94\%. The return improvement therefore comes
+with substantially greater exposure to portfolio fluctuations.
+
+Using the same model predictions with equal Top 5 weights yields 139.76\%.
+Rank weighting adds 76.74 p.p. in this period while increasing maximum drawdown
+from 27.22\% to 30.07\%. This demonstrates a material allocation effect within
+the chosen sample; the entire 216.50\% should not be attributed solely to
+neural ranking skill. The policy was retained after exploratory comparisons.
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{assets/final_equity_drawdown.pdf}
+\caption{Frozen-model portfolios and equal 20, with random pointwise NAV summaries.
+The model's large 2026 rise and subsequent drawdown are visible. The random band
+is a pointwise distribution, not a simultaneous confidence band.}
+\label{fig: equity}
+\end{figure}
+
+\subsection{Trading Friction and Turnover}
+\begin{table}[htbp]
+\centering\input{tables/costs}
+\caption{Gross/net total returns, accumulated commission plus slippage in
+capital units, and cumulative two-sided turnover over the primary period.}
+\label{tab: costs}
+\end{table}
+The final strategy pays 9,607.59 in recorded trading costs and turns over 53.59
+times pre-trade capital in cumulative two-sided terms. Equal 20 incurs 643.77
+and 4.29 respectively. The gross-to-net ending-wealth difference need not equal
+summed costs: fees also reduce later invested capital and its compounding.
+This comparison uses the retained fixed cost assumption; it is not a
+capacity/liquidity or variable-market-impact study.
+
+\subsection{Matched Random Baseline}
+\begin{table}[htbp]
+\centering\input{tables/random_tails}
+\caption{Model position among 10,000 matched random Top 5 paths at phase 0.
+``As good'' reverses the inequality for drawdown, where smaller is better.}
+\label{tab: random}
+\end{table}
+Only 210/10,000 random portfolios return at least 216.50\%. The conditional
+empirical tail fraction is 2.10\%; a plus-one estimate is 0.02110. Its Wilson
+95\% interval is[1.84\%, 2.40\%], measuring Monte Carlo sampling error only.
+Sharpe is less exceptional: 910 random paths are as good or better. Drawdown
+is unfavorable: 6,578 paths have a smaller or equal drawdown than the model.
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{assets/random_distributions.png}
+\caption{Random metric distributions on the primary calendar. The red line
+marks the frozen model. Rightward is favorable for return/Sharpe; leftward is
+favorable for drawdown.}
+\label{fig: random-distribution}
+\end{figure}
+The 2.10\% tail is conditional on the observed prices, fixed universe, chosen
+checkpoint, and portfolio policy. The model and policy were selected after
+many earlier experiments and inspection of this period. The fraction is not
+a search-adjusted significance level, a probability of future success, or a
+proof that the observed result is independent of selection bias.
+
+\subsection{Calendar Sensitivity}
+\begin{table}[htbp]
+\centering\input{tables/phase_sensitivity}
+\caption{Primary period with the first signal delayed by 0/5/10/15 sessions.
+Both model and random use the same shifted schedule and final liquidation date.}
+\label{tab: phases}
+\end{table}
+Each diagnostic has 10,000 random paths. The full calendar is retained, with
+cash before the shifted first entry. Random choice sequences are paired
+across offsets. The model's return percentile declines from 97.90 to 75.88,
+59.07, and 53.71. At offsets 10/15, model Sharpe 0.822/0.777 is below random
+median 0.911/0.849. A claim of broad superiority is not supported by this
+calendar sensitivity. No offset is selected anew for the final strategy.
+
+\subsection{Yearly Attribution of the Continuous Account}
+\begin{table}[htbp]
+\centering\input{tables/annual_continuous}
+\caption{Within-year returns of portfolios already running continuously from
+January 2024. Previous year-end NAV is the next year's capital base; no reset.}
+\label{tab: continuous-year}
+\end{table}
+The model's contributions 52.20\%, 39.73\%, and 48.83\% compound to 216.50\%.
+Each random year statistic is calculated from the same trial's ongoing NAV,
+using its own prior year-end value. These are the appropriate yearly
+attributions of the primary experiment, not standalone annual strategies.
+
+\subsection{Independent Annual Reset Diagnostics}
+\begin{table}[htbp]
+\centering\input{tables/annual_reset}
+\caption{Separate annual portfolios: reset cash, holdings, and phase each year.
+The 2023 row reuses validation; 2026 ends 31 August.}
+\label{tab: annual-reset}
+\end{table}
+In the 2025 reset experiment the model returns 16.14\%, below random median
+23.00\% and equal 20 return 26.82\%. Its Sharpe 0.574 also trails random median
+0.849. This is a valid failure case for an account starting in 2025. It is not
+the 39.73\% contribution of the ongoing primary account in that calendar year.
+The difference reflects inherited holdings and phase, not a change of model
+weights or a contradiction in accounting. Annual reset returns must not be
+multiplied together to reproduce the continuous portfolio.
+
+\begin{figure}[htbp]
+\centering\includegraphics[width=\linewidth]{assets/features_and_phase.pdf}
+\caption{Feature-input uncertainty and calendar sensitivity. The left intervals
+use historical 2022/2023 labels; the right panel uses the already-inspected
+continuous 2024--August 2026 portfolio period.}
+\label{fig: feature-phase}
+\end{figure}

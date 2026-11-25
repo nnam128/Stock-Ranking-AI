@@ -1,0 +1,49 @@
+\section{Introduction}
+\label{sec: introduction}
+\subsection{Problem and Motivation}
+An investment ranking system must distinguish attractive stocks from other
+stocks available on the same date. Positive portfolio returns alone are
+insufficient evidence of a useful predictor: the selected universe may rise
+even when stocks are chosen randomly. This project therefore connects
+cross-sectional prediction metrics to portfolios that use the same universe,
+execution dates, transaction costs, and capital constraints.
+
+Historical information has two useful arrangements. A per-stock sequence
+describes how its recent returns, activity, and risk evolved. A same-date
+snapshot describes its position relative to peers. The proposed framework
+combines a temporal GRU with a cross-sectional Transformer and tests whether
+shared return, volatility, and ranking objectives improve that representation.
+The empirical outcome is a simpler return-only model using both encoders.
+
+\subsection{Research Questions}
+The report addresses four questions. First, which horizon, lookback, encoder,
+and task combinations are supported by the retained validation evidence?
+Second, do auxiliary objectives, output fusion, or additional OHLCV/rank inputs
+improve the selected baseline? Third, how does the frozen model's investment
+strategy compare with equal-weight and random portfolios? Finally, how stable
+are those comparisons across years, random seeds, and rebalance phases?
+
+\subsection{Contributions and Scope}
+The implemented contribution is an auditable research pipeline: explicit tensor
+contracts, configurable branches/heads, training-only model transformations,
+checkpoint reloads, input-only inference, and a self-financing backtest account.
+The experimental contribution is the retained comparison set, including
+negative results and 10,000 matched random portfolios per evaluation case.
+Tables are regenerated from saved CSV/JSON artifacts; the model is not retrained
+to produce this report.
+
+The study covers a fixed 20-stock US universe through 31 August 2026. It does
+not establish performance across the complete US market or a changing
+point-in-time index universe. The 2024--2025 test and 2026 reserve names are
+retained configuration labels: these periods have already been inspected and
+influenced earlier development decisions. Later results must therefore be
+treated as exploratory, not as a fresh test of a preregistered model.
+
+\subsection{Reading the Results}
+Three objects remain separate throughout the report: the neural checkpoint,
+the rule mapping predictions to portfolio weights, and the evaluation calendar.
+The same checkpoint can have different return and risk when its TopK,
+weighting, or calendar changes. The primary result refers specifically to the
+seed 7 checkpoint, rank-weighted Top 5, and the original continuous 2024--2026
+calendar. Section \ref{sec: experiments} covers model experiments;
+Section \ref{sec: backtest} covers investment comparisons and their limitations.

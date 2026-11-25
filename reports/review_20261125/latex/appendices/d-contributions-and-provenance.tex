@@ -1,0 +1,41 @@
+\section{Report Provenance and Review Checklist}
+\label{app: provenance}
+\subsection{Source and Revision}
+The technical baseline for this draft is source revision \texttt{2e382e2},
+which includes the random-portfolio benchmark following the final model
+and feature-input experiments. The exact asset-generation source revision,
+source-file SHA -256 values, and final checkpoint hash are recorded in the
+adjacent \path{evidence_manifest.json}. The selected-model configuration and
+original report source/PDF are preserved separately from this review draft.
+
+Academic references below establish methodological background only. The
+performance numbers are the project's own retained experiments, not results
+from those papers. No new model training, checkpoint selection, or market-data
+download was performed while generating this report. Annual random attributions
+are calculations on saved Monte Carlo NAV paths.
+
+\subsection{AI Assistance and Team Confirmation}
+An AI coding assistant helped implement experiments, organize retained
+artifacts, draft this report, and check numerical consistency and PDF layout.
+The team should verify the contents and adapt this disclosure to the actual
+course requirements before submission. Individual workloads and intellectual
+contributions are intentionally not inferred from repository access or a
+generated draft; team members should confirm attribution.
+
+\subsection{Items for the User's Review}
+\begin{enumerate}
+\item Confirm the final 47-feature/seed 7/epoch 10 identity and one-return-head
+description; both encoders remain active.
+\item Confirm the distinction between NDCG@10 checkpoint selection and Top 5
+investment selection, and between realized $q $ labels and predicted return.
+\item Check the continuous 216.50\% result against the primary source table;
+do not replace it with a 2023-only, two-seed-mean, or annual-reset result.
+\item Check the equal 20 comparison includes both its lower return and its
+lower drawdown/volatility, not only the model's favorable metric.
+\item Check the 97.90\% random-return percentile is paired with the weaker
+Sharpe/drawdown comparisons and 10--15-session phase sensitivity.
+\item Keep reused-validation, inspected later periods, universe selection,
+and execution limitations visible in the abstract and conclusion.
+\item Confirm names, course metadata, team contributions, and the declaration
+before treating this review draft as a submission-ready report.
+\end{enumerate}
