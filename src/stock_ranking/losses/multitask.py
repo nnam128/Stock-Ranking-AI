@@ -7,6 +7,7 @@ from stock_ranking.models.contracts import ModelOutputs
 from .contracts import LossConfig, MultitaskLossResult, MultitaskTargets, TaskLoss
 from .ranking import PairwiseNDCGLoss, dense_return_relevance
 from .regression import MaskedHuberLoss
+from .spearman import MaskedSoftSpearmanLoss
 
 
 class MultitaskLoss(nn.Module):
@@ -18,6 +19,7 @@ class MultitaskLoss(nn.Module):
                                                 tail_top_k=config.return_tail_top_k)
         self.ranking = PairwiseNDCGLoss(config.top_k)
         self.return_ranking = PairwiseNDCGLoss(config.return_ranking_top_k)
+        self.return_spearman = MaskedSoftSpearmanLoss(config.return_spearman_temperature)
 
     def forward(self, outputs: ModelOutputs, targets: MultitaskTargets) -> MultitaskLossResult:
         outputs.validate()
@@ -51,4 +53,11 @@ class MultitaskLoss(nn.Module):
             labels = dense_return_relevance(targets.standardized_return, mask)
             auxiliary = self.return_ranking(outputs.standardized_return, labels, mask)
             total = total+self.config.return_ranking_weight*auxiliary.value
-        return MultitaskLossResult(total, *results, auxiliary)
+        spearman = TaskLoss(reference.new_zeros(()), 0, outputs.valid_mask.shape[0])
+        if self.config.return_spearman_weight > 0:
+            if outputs.standardized_return is None:
+                raise ValueError("return Spearman requires a return head")
+            spearman = self.return_spearman(outputs.standardized_return, targets.standardized_return,
+                                            targets.return_mask & outputs.valid_mask)
+            total = total+self.config.return_spearman_weight*spearman.value
+        return MultitaskLossResult(total, *results, auxiliary, spearman)

@@ -100,6 +100,9 @@ class ValidationResult:
     rank_ic: float | None = None
     rank_ic_queries: int = 0
     selection_metric: str = "ndcg"
+    selection_ndcg: float | None = None
+    selection_target: str = "q"
+    selection_top_k: int | None = None
 
     def __post_init__(self) -> None:
         _finite_number("final_ndcg", self.final_ndcg)
@@ -114,9 +117,21 @@ class ValidationResult:
                 raise ValueError("rank_ic must be finite and in [-1, 1]")
         if self.selection_metric == "rank_ic" and self.rank_ic is None:
             raise ValueError("Rank IC selection requires a defined rank_ic")
+        if self.selection_target not in ("q", "return"):
+            raise ValueError("selection_target must be q or return")
+        if self.selection_top_k is not None:
+            _positive_integer("selection_top_k", self.selection_top_k)
+        if self.selection_ndcg is not None:
+            _finite_number("selection_ndcg", self.selection_ndcg)
+            if self.selection_ndcg > 1:
+                raise ValueError("selection_ndcg must be in [0, 1]")
+        if self.selection_target == "return" and (self.selection_ndcg is None or self.selection_metric != "ndcg"):
+            raise ValueError("Return selection requires a separate NDCG score")
 
     @property
     def score(self):
+        if self.selection_metric == "ndcg" and self.selection_ndcg is not None:
+            return self.selection_ndcg
         return self.final_ndcg if self.selection_metric == "ndcg" else self.rank_ic
 
 
@@ -150,6 +165,7 @@ class EpochMetrics:
     total_loss: float
     max_pre_clip_grad_norm: float
     return_ranking_loss: TaskLossSummary | None = None
+    return_spearman_loss: TaskLossSummary | None = None
 
 
 @dataclass(frozen=True)
@@ -170,7 +186,12 @@ class FitResult:
     stopped_early: bool
     best_rank_ic: float | None = None
     selection_metric: str = "ndcg"
+    selection_score: float | None = None
+    selection_target: str = "q"
+    selection_top_k: int | None = None
 
     @property
     def best_score(self):
+        if self.selection_score is not None:
+            return self.selection_score
         return self.best_ndcg if self.selection_metric == "ndcg" else self.best_rank_ic

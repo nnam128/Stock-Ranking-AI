@@ -23,7 +23,7 @@ from .contracts import (
 )
 
 
-_TASKS = ("return_loss", "log_volatility_loss", "ranking_loss", "return_ranking_loss")
+_TASKS = ("return_loss", "log_volatility_loss", "ranking_loss", "return_ranking_loss", "return_spearman_loss")
 
 
 class Trainer:
@@ -109,12 +109,13 @@ class Trainer:
             self.objective.config.log_volatility_weight,
             self.objective.config.ranking_weight,
             self.objective.config.return_ranking_weight,
+            self.objective.config.return_spearman_weight,
         )
         total = sum(weight * (summaries[name].mean or 0.0)
                     for name, weight in zip(_TASKS, weights))
         return EpochMetrics(
             batches_seen, optimizer_steps, skipped_batches,
-            *(summaries[name] for name in _TASKS[:3]), total, max_norm, summaries["return_ranking_loss"],
+            *(summaries[name] for name in _TASKS[:3]), total, max_norm, summaries["return_ranking_loss"], summaries["return_spearman_loss"],
         )
 
     @property
@@ -170,8 +171,9 @@ class Trainer:
                 raise TypeError("validator must return ValidationResult")
             if validation.top_k != self.objective.config.top_k:
                 raise ValueError("validation top_k must match loss top_k")
-            if best_validation is not None and validation.selection_metric != best_validation.selection_metric:
-                raise ValueError("Checkpoint selection metric cannot change during fit")
+            if best_validation is not None and any(getattr(validation, name) != getattr(best_validation, name)
+                for name in ("selection_metric", "selection_target", "selection_top_k")):
+                raise ValueError("Checkpoint selection metric or target cannot change during fit")
             improved = validation.score > best_score
             averaged = self.averaged_model is not None
             record = EpochRecord(epoch, training, validation, improved,
@@ -204,4 +206,5 @@ class Trainer:
         self.optimizer.zero_grad(set_to_none=True)
         self.model.eval()
         return FitResult(tuple(history), best_epoch, best_validation.final_ndcg, stopped_early,
-                         best_validation.rank_ic, best_validation.selection_metric)
+                         best_validation.rank_ic, best_validation.selection_metric, best_validation.score,
+                         best_validation.selection_target, best_validation.selection_top_k)

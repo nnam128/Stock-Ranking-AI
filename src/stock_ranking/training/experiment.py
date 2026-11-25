@@ -95,7 +95,10 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
     trainer = Trainer(model, MultitaskLoss(loss_config), training_config, device=device)
     processor = PredictionPostprocessor(data.target_transforms, data.inference_config, ranking_mode=ranking_mode)
     selection_metric = selection_metric_override or config.get("selection_metric", "ndcg")
-    validator = FinalRankingValidator(data.validation_source(), processor, selection_metric=selection_metric)
+    return_selection = selection_metric == "return_ndcg5"
+    validator = FinalRankingValidator(data.validation_source(), processor,
+        selection_metric="ndcg" if return_selection else selection_metric,
+        selection_target="return" if return_selection else "q", selection_top_k=5 if return_selection else None)
     dataset_version = hashlib.sha256(json.dumps(data.provenance, sort_keys=True).encode()).hexdigest()
     manifest = InferenceManifest(output.name, dataset_version, "fold-0", data.config.horizon,
                                  data.feature_schema)
@@ -109,6 +112,8 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "data_config": data_relative,
         "branch_mode": branch_mode, "head_mode": head_mode, "ranking_mode": ranking_mode,
         "selection_metric": selection_metric,
+        "selection_target": validator.selection_target,
+        "selection_top_k": validator.selection_top_k or data.config.top_k,
         "alternate_selection": alternate_selection,
         "checkpoint_selection_includes_initial": True,
         "initialization_scope": initialization_scope,
@@ -272,6 +277,8 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "best_epoch": result.best_epoch, "best_validation_ndcg": result.best_ndcg,
         "best_validation_rank_ic": result.best_rank_ic, "selection_metric": result.selection_metric,
         "best_selection_score": result.best_score,
+        "selection_target": result.selection_target,
+        "selection_top_k": result.selection_top_k or data.config.top_k,
         "rank_ic_queries_at_best": (initial if result.best_epoch == 0 else
                                     result.history[result.best_epoch-1].validation).rank_ic_queries,
         "checkpoint_selection_includes_initial": True,
@@ -279,6 +286,7 @@ def run_experiment(config_path, output_dir, *, device="cpu", source_revision=Non
         "best_finetuned_epoch": best_finetuned_epoch,
         "best_finetuned_rank_ic": best_finetuned_validation.rank_ic,
         "best_finetuned_ndcg": best_finetuned_validation.final_ndcg,
+        "best_finetuned_selection_score": best_finetuned_validation.score,
         "encoder_warmup_epochs": training_config.encoder_warmup_epochs,
         "freeze_encoders": training_config.freeze_encoders,
         "initial_validation_ndcg": initial.final_ndcg,

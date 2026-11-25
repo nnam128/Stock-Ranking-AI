@@ -101,6 +101,8 @@ def collate_validation(samples):
     return RankingValidationBatch(
         batch.inputs, batch.targets.relevance, batch.targets.ranking_mask,
         tuple(s.metadata for s in samples),
+        standardized_return=batch.targets.standardized_return,
+        return_mask=batch.targets.return_mask,
     )
 
 

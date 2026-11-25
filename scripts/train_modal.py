@@ -264,8 +264,10 @@ def main(epochs: int = 20, output_dir: str = "artifacts/modal", variant: str = "
             if result['summary'].get('protocol') == 'walkforward':
                 print(f"Downloaded {len(summaries)}/{len(jobs)}: {result['name']} fixed-budget past-only walk-forward", flush=True)
             else:
+                target = result['summary'].get('selection_target', 'q')
+                cutoff = result['summary'].get('selection_top_k', search_top_k)
                 print(f"Downloaded {len(summaries)}/{len(jobs)}: {result['name']} "
-                      f"epoch={result['summary']['best_epoch']} NDCG@{search_top_k}={result['summary']['best_selection_score']:.6f}", flush=True)
+                      f"epoch={result['summary']['best_epoch']} {target} NDCG@{cutoff}={result['summary']['best_selection_score']:.6f}", flush=True)
         print("Downloaded improvement experiments to", destination)
         return
     if finetune_from:

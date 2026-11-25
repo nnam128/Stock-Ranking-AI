@@ -92,6 +92,21 @@ def test_alternative_selection_preserves_dropout_and_gradient_trajectory(setup):
     assert histories[0] == histories[1]
 
 
+def test_return_selection_summary_and_export_retain_q_diagnostics(setup):
+    root, path, checkpoint, _ = setup
+    output = root / "return_selection"
+    summary = run_experiment(path, output, head_mode="return", initialize_from=checkpoint,
+        initialization_scope="all", max_epochs=3, selection_metric_override="return_ndcg5", use_pretraining=False,
+        loss_overrides={"return_tail_weight": 2., "return_spearman_weight": .01})
+    history = [json.loads(line) for line in (output / "history.jsonl").read_text().splitlines()]
+    best = max(history, key=lambda item: item["validation"]["selection_ndcg"])
+    assert summary["selection_target"] == "return" and summary["selection_top_k"] == 5
+    assert summary["best_finetuned_epoch"] == best["epoch"]
+    assert summary["best_finetuned_ndcg"] == best["validation"]["final_ndcg"]
+    assert summary["best_finetuned_selection_score"] == best["validation"]["selection_ndcg"]
+    assert (output / "finetuned_validation_predictions.csv").is_file()
+
+
 def test_walkforward_uses_matured_labels_and_preserves_the_frozen_control(setup):
     root, path, checkpoint, data = setup
     output = root / "walkforward"
