@@ -3,6 +3,8 @@
 import math
 
 import numpy as np
+import pandas as pd
+from dataclasses import replace
 
 
 def portfolio_metrics(daily, trades, config):
@@ -30,3 +32,34 @@ def portfolio_metrics(daily, trades, config):
         "average_exposure": float(daily.exposure.mean()), "filled_orders": len(trades),
         "sessions": len(daily), "return_observations": periods,
     }
+
+
+def annual_metrics(result, config):
+    """Attribute one continuous NAV path to years without resetting holdings.
+
+    The previous year's closing NAV is the next year's capital base and high
+    watermark at inception. This includes the first session's return and costs.
+    No terminal liquidation or new execution is introduced at year boundaries.
+    """
+    daily = result.daily.copy()
+    daily["date"] = pd.to_datetime(daily.date)
+    trades = result.trades.copy()
+    trades["date"] = pd.to_datetime(trades.date)
+    rows = []
+    for year in sorted(daily.date.dt.year.unique()):
+        positions = np.flatnonzero(daily.date.dt.year.eq(year))
+        period = daily.iloc[positions].copy()
+        base = config.initial_cash
+        if positions[0]:
+            previous = daily.iloc[[positions[0]-1]].copy()
+            base = float(previous.nav.iloc[0])
+            previous.loc[:, ["commission", "slippage", "turnover"]] = 0.
+            window = pd.concat([previous, period], ignore_index=True)
+        else:
+            window = period
+        orders = trades.loc[trades.date.dt.year.eq(year)]
+        metrics = portfolio_metrics(window, orders, replace(config, initial_cash=base))
+        metrics.update(sessions=len(period), average_exposure=float(period.exposure.mean()))
+        rows.append({"year": int(year), "start": period.date.iloc[0].date().isoformat(),
+                     "end": period.date.iloc[-1].date().isoformat(), **metrics})
+    return pd.DataFrame(rows)

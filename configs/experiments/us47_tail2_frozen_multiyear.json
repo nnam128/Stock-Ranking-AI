@@ -1,0 +1,66 @@
+{
+  "name": "us47_tail2_frozen_multiyear",
+  "strategy": "artifacts/analysis/us47-training-adaptations-20261125/candidate_strategy/strategy.json",
+  "strategy_sha256": "424eeca068a83f283a4db7c91aac6e295ea16afdf8b47c5386d4c39e3edeac27",
+  "checkpoint_sha256": "80f6362daad211b036a87e7f15c83ff88a50e6f59d88d5e1c0031bddbf3f95cd",
+  "data_config": "configs/data/us_47_h5.json",
+  "frozen_seed": 42,
+  "frozen_epoch": 2,
+  "training_end": "2022-12-31",
+  "selection_period": "2023-01-01/2023-12-31",
+  "evaluation_splits": [
+    "validation",
+    "test",
+    "reserve"
+  ],
+  "evaluation_start": "2023-01-01",
+  "evaluation_end": "2026-08-31",
+  "portfolio": {
+    "initial_cash": 100000.0,
+    "top_k": 5,
+    "holding_period": 20,
+    "rebalance_every": 20,
+    "commission_bps": 5.0,
+    "slippage_bps": 5.0,
+    "annual_risk_free_rate": 0.0,
+    "sessions_per_year": 252,
+    "terminal_policy": "liquidate",
+    "rank_buffer": null,
+    "weighting": "rank",
+    "risk_lookback": 60,
+    "max_position_weight": 0.35,
+    "covariance_shrinkage": 0.5,
+    "rank_weight_decay": 0.5
+  },
+  "retraining": false,
+  "checkpoint_reselection": false,
+  "preprocessing_refit": false,
+  "years_before_2023": "Do not run the chosen checkpoint backwards over its training period. Report 2022 separately with the previously selected train-through-2021 same-protocol checkpoint.",
+  "annual_policy": "Independent calendar-year backtests start from initial cash, with terminal liquidation; do not multiply these into a continuous-run return.",
+  "continuous_periods": [
+    {
+      "name": "test_2024_2025",
+      "start": "2024-01-01",
+      "end": "2025-12-31"
+    },
+    {
+      "name": "holdout_2024_2026_aug",
+      "start": "2024-01-01",
+      "end": "2026-08-31"
+    }
+  ],
+  "continuous_policy": "Single self-financing backtest per interval. Preserve holdings and rebalance phase across year and split boundaries; liquidate only at final interval end. Report annual contributions with prior-year NAV as base.",
+  "historical_2022": {
+    "checkpoint": "artifacts/modal/us47-improve-custom-20261125T013326Z-5b3ea9/tail2_2022_seed42/best_finetuned.pt",
+    "checkpoint_sha256": "7eac792af379176eaece52994a10e8a711004da8f5349ed2dc77222e76ac5b76",
+    "data_config": "configs/data/us_47_fold2022.json",
+    "training_end": "2021-12-31",
+    "selected_epoch": 1,
+    "status": "reused_validation_separate_checkpoint"
+  },
+  "benchmarks": [
+    "equal_weight_universe",
+    "buy_hold_universe"
+  ],
+  "authorization": "User explicitly requested retaining this configuration and running backtests across available years, including previously untouched test and reserve. Results are evaluation only; no changes selected from them."
+}
