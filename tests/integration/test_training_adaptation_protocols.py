@@ -77,6 +77,21 @@ def test_alternative_selection_saves_real_trained_checkpoints_on_the_same_trajec
     assert history[0]["input_only_queries"] > history[0]["return_label_queries"]
 
 
+def test_alternative_selection_preserves_dropout_and_gradient_trajectory(setup):
+    root, path, checkpoint, _ = setup
+    payload = json.loads(path.read_text())
+    payload["model"]["dropout"] = .2
+    path.write_text(json.dumps(payload))
+    histories = []
+    for enabled in (False, True):
+        output = root / f"trajectory_{enabled}"
+        run_experiment(path, output, head_mode="return", initialize_from=checkpoint,
+            initialization_scope="all", max_epochs=3, alternate_selection=enabled, use_pretraining=False)
+        histories.append([{key: value for key, value in json.loads(line).items() if key != "seconds"}
+            for line in (output / "history.jsonl").read_text().splitlines()])
+    assert histories[0] == histories[1]
+
+
 def test_walkforward_uses_matured_labels_and_preserves_the_frozen_control(setup):
     root, path, checkpoint, data = setup
     output = root / "walkforward"
