@@ -165,3 +165,20 @@ def test_real_trainer_can_select_and_restore_model_with_concrete_validator(batch
     assert all(record.validation.queries_used == 1 for record in result.history)
     assert source.calls == len(result.history)
     assert validator.evaluate(trainer.model).final_ndcg == pytest.approx(result.best_ndcg)
+
+
+def test_return_selection_uses_separate_target_and_cutoff_without_relabeling_q(batch):
+    # Return model sorts A,C,B. q says A best; realized returns say B best.
+    returns = torch.tensor([[[0.], [2.], [1.]]])
+    expanded = replace(batch, standardized_return=returns, return_mask=batch.ranking_mask)
+    processor = PredictionPostprocessor(TargetTransforms(0, 1, 0, 1), InferenceConfig(5, 2, .1), ranking_mode="return")
+    model = SnapshotModel().eval()
+    original = FinalRankingValidator(ValidationSource([expanded]), processor).evaluate(model)
+    result = FinalRankingValidator(ValidationSource([expanded]), processor,
+        selection_target="return", selection_top_k=1).evaluate(model)
+    assert result.final_ndcg == original.final_ndcg == 1.
+    assert result.top_k == 2
+    assert result.selection_top_k == 1 and result.selection_target == "return"
+    assert result.score == result.selection_ndcg == 0.
+    assert result.rank_ic == original.rank_ic
+    assert model.masks_seen[-1].all()

@@ -1,0 +1,20 @@
+{
+  "name": "us47_h5_pilot",
+  "data_config": "configs/data/us_47_h5.json",
+  "seed": 42,
+  "model": {},
+  "loss": {
+    "return_weight": 0.2,
+    "log_volatility_weight": 0.2,
+    "ranking_weight": 1.0,
+    "huber_delta": 1.0
+  },
+  "training": {
+    "max_epochs": 20,
+    "patience": 3,
+    "min_delta": 0.0,
+    "learning_rate": 0.0003,
+    "weight_decay": 0.0001,
+    "max_grad_norm": 1.0
+  }
+}

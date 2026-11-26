@@ -1,0 +1,33 @@
+{
+  "market": "US",
+  "availability_policy": "first trading session strictly after SEC filed date",
+  "sector_mapping_policy": "fixed research sector proxies anchored to pre-2020 public classifications; not a licensed historical GICS database",
+  "sector_available_date": "2019-12-31",
+  "sector_evidence": {
+    "spdr_2019": "https://www.sec.gov/Archives/edgar/data/1064641/000119312519307136/d818899dncsr.htm",
+    "tesla_2019": "https://www.sec.gov/Archives/edgar/data/52848/000175272419085916/consumerdiscretionary053119.htm",
+    "communication_services_2018": "https://app2.msci.com/webapp/index_ann/DocGet?format=html&lang=en&pub_key=A83vYj52YoU%3D"
+  },
+  "companies": {
+    "AAPL": {"cik": 320193, "sector_id": "XLK"},
+    "MSFT": {"cik": 789019, "sector_id": "XLK"},
+    "NVDA": {"cik": 1045810, "sector_id": "XLK"},
+    "AMZN": {"cik": 1018724, "sector_id": "XLY"},
+    "GOOGL": {"cik": 1652044, "sector_id": "XLC"},
+    "GOOG": {"cik": 1652044, "sector_id": "XLC"},
+    "META": {"cik": 1326801, "sector_id": "XLC"},
+    "TSLA": {"cik": 1318605, "sector_id": "XLY"},
+    "AVGO": {"cik": 1730168, "sector_id": "XLK"},
+    "COST": {"cik": 909832, "sector_id": "XLP"},
+    "NFLX": {"cik": 1065280, "sector_id": "XLC"},
+    "AMD": {"cik": 2488, "sector_id": "XLK"},
+    "INTC": {"cik": 50863, "sector_id": "XLK"},
+    "QCOM": {"cik": 804328, "sector_id": "XLK"},
+    "ADBE": {"cik": 796343, "sector_id": "XLK"},
+    "CSCO": {"cik": 858877, "sector_id": "XLK"},
+    "PEP": {"cik": 77476, "sector_id": "XLP"},
+    "AMGN": {"cik": 318154, "sector_id": "XLV"},
+    "SBUX": {"cik": 829224, "sector_id": "XLY"},
+    "ISRG": {"cik": 1035267, "sector_id": "XLV"}
+  }
+}

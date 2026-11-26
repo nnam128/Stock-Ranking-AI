@@ -19,12 +19,20 @@ class MultitaskRankingModel(BaseRankingModel):
     The two branches read their inputs independently before ticker-wise fusion.
     """
 
-    def __init__(self, config: ModelConfig) -> None:
+    def __init__(self, config: ModelConfig, *, branch_mode: str = "parallel") -> None:
         super().__init__()
+        if branch_mode not in ("parallel", "gru", "transformer"):
+            raise ValueError("branch_mode must be parallel, gru or transformer")
         self.config = config
-        self.temporal_encoder = TemporalGRUEncoder(config)
-        self.cross_sectional_encoder = CrossSectionalTransformerEncoder(config)
-        self.fusion = ConcatFusion(config)
+        self.branch_mode = branch_mode
+        self.temporal_encoder = TemporalGRUEncoder(config) if branch_mode != "transformer" else None
+        self.cross_sectional_encoder = CrossSectionalTransformerEncoder(config) if branch_mode != "gru" else None
+        if branch_mode == "parallel":
+            self.fusion = ConcatFusion(config)
+        else:
+            dimension = config.temporal_hidden_size if branch_mode == "gru" else config.cross_hidden_size
+            self.fusion = nn.Sequential(nn.LayerNorm(dimension), nn.Linear(dimension, config.fusion_hidden_size),
+                                        nn.GELU(), nn.Dropout(config.dropout))
         reserved = set(dir(nn.ModuleDict)) | {"training"}
         if reserved & set(config.head_names):
             raise ValueError("head names must not shadow ModuleDict attributes")
@@ -47,9 +55,15 @@ class MultitaskRankingModel(BaseRankingModel):
     def forward(self, inputs: ModelInputs) -> ModelOutputs:
         inputs.validate(self.config)
         mask = inputs.valid_mask
-        temporal = self.temporal_encoder(inputs.temporal, mask)
-        cross_sectional = self.cross_sectional_encoder(inputs.snapshot, mask)
-        embedding = self.fusion(temporal, cross_sectional, mask)
+        if self.branch_mode == "parallel":
+            temporal = self.temporal_encoder(inputs.temporal, mask)
+            cross_sectional = self.cross_sectional_encoder(inputs.snapshot, mask)
+            embedding = self.fusion(temporal, cross_sectional, mask)
+        elif self.branch_mode == "gru":
+            embedding = self.fusion(self.temporal_encoder(inputs.temporal, mask))
+        else:
+            embedding = self.fusion(self.cross_sectional_encoder(inputs.snapshot, mask))
+        embedding = embedding.masked_fill(~mask[..., None], 0.)
         predictions = {name: head(embedding, mask) for name, head in self.heads.items()}
         return ModelOutputs(
             standardized_return=predictions.get("return"),

@@ -1,0 +1,54 @@
+{
+  "verification_date": "2026-11-26",
+  "sources": "Publisher pages, author/institution repositories and original papers; no third-party performance results used.",
+  "references": [
+    {
+      "citation_key": "cho2014",
+      "verified_source_url": "https://arxiv.org/abs/1406.1078"
+    },
+    {
+      "citation_key": "vaswani2017",
+      "verified_source_url": "https://arxiv.org/abs/1706.03762"
+    },
+    {
+      "citation_key": "ruder2017",
+      "verified_source_url": "https://arxiv.org/abs/1706.05098"
+    },
+    {
+      "citation_key": "burges2010",
+      "verified_source_url": "https://www.microsoft.com/en-us/research/publication/from-ranknet-to-lambdarank-to-lambdamart-an-overview/"
+    },
+    {
+      "citation_key": "feng2019",
+      "verified_source_url": "https://arxiv.org/abs/1809.09441"
+    },
+    {
+      "citation_key": "jarvelin2002",
+      "verified_source_url": "https://researchportal.tuni.fi/en/publications/cumulated-gain-based-evaluation-of-ir-techniques/"
+    },
+    {
+      "citation_key": "jegadeesh1993",
+      "verified_source_url": "https://onlinelibrary.wiley.com/doi/10.1111/j.1540-6261.1993.tb04702.x"
+    },
+    {
+      "citation_key": "lo2000",
+      "verified_source_url": "https://onlinelibrary.wiley.com/doi/10.1111/0022-1082.00265"
+    },
+    {
+      "citation_key": "amihud2002",
+      "verified_source_url": "https://www.cis.upenn.edu/~mkearns/finread/amihud.pdf"
+    },
+    {
+      "citation_key": "blitz2011",
+      "verified_source_url": "https://repub.eur.nl/pub/22252/"
+    },
+    {
+      "citation_key": "fama1992",
+      "verified_source_url": "https://onlinelibrary.wiley.com/doi/10.1111/j.1540-6261.1992.tb04398.x"
+    },
+    {
+      "citation_key": "basu1977",
+      "verified_source_url": "https://onlinelibrary.wiley.com/doi/10.1111/j.1540-6261.1977.tb01979.x"
+    }
+  ]
+}

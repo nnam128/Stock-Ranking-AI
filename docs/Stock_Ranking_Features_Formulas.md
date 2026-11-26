@@ -223,16 +223,22 @@ They can supply context for the model's interpretation of stock-level attributes
 | U60 | `roe_relative` | Return on equity relative to peers | `Rel(NI_TTM / ((Equity_current + Equity_previous) / 2))` |
 
 U57 uses raw Close and shares with compatible units and corporate-action
-adjustments. Adjusted Close is not substituted for raw Close. The current merged
-CSVs add `share_outstanding` only on exact matching dates; no shares values are
-filled. The historical effective/publication meaning of these dates still needs
-verification before a point-in-time experiment.
+adjustments. Adjusted Close is not substituted for raw Close. The merged CSVs retain exact-date raw shares; notebook cleaning resolves shares-only
+conflicts by source row order. For US features, filing-dated SEC share counts take
+precedence and carry forward only after their availability date. The cleaned raw
+choice is retained separately. SEC shares are aligned to the split basis of stored
+Close; the latest published count is not claimed to be an observed daily count.
 
 U59/U60 require financial reports available by the signal cutoff. The implemented
 defaults use supplied trailing-twelve-month EPS and net income. Negative earnings
 are retained; U60 requires both supplied equity values to be positive. Values
 are missing when the required financial record or a valid denominator is absent.
-Dividends, stock splits, volume, and shares outstanding cannot replace EPS or ROE.
+The US source builder reconstructs diluted EPS TTM using FY + current YTD minus
+prior comparable YTD, with per-share split alignment; this is a valuation
+approximation rather than an exact GAAP EPS identity when weighted shares change.
+Equity_previous is the comparable prior-year equity. A financial snapshot first
+becomes usable on the trading session after its SEC filing date. Dividends,
+stock splits, volume, and shares outstanding cannot replace EPS or ROE.
 
 ## 7. Data requirements and availability
 

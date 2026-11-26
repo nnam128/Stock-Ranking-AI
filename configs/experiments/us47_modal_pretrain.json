@@ -1,0 +1,40 @@
+{
+  "name": "us47_h5_pretrain_finetune",
+  "data_config": "configs/data/us_47_h5.json",
+  "seed": 42,
+  "selection_metric": "rank_ic",
+  "model": {
+    "temporal_hidden_size": 128,
+    "temporal_num_layers": 2,
+    "cross_hidden_size": 128,
+    "attention_heads": 8,
+    "cross_num_layers": 2,
+    "feedforward_size": 512,
+    "fusion_hidden_size": 128,
+    "head_hidden_sizes": [[64, 32], [64, 32], [64, 32]]
+  },
+  "pretraining": {
+    "max_epochs": 20,
+    "patience": 5,
+    "learning_rate": 0.001,
+    "weight_decay": 0.0001,
+    "mask_ratio": 0.3,
+    "validation_fraction": 0.2,
+    "max_grad_norm": 1.0
+  },
+  "loss": {
+    "return_weight": 0.2,
+    "log_volatility_weight": 0.2,
+    "ranking_weight": 1.0,
+    "huber_delta": 1.0
+  },
+  "training": {
+    "max_epochs": 20,
+    "patience": 3,
+    "min_delta": 0.0,
+    "learning_rate": 0.0003,
+    "encoder_learning_rate": 0.00003,
+    "weight_decay": 0.0001,
+    "max_grad_norm": 1.0
+  }
+}

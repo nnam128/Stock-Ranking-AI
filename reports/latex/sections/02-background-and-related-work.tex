@@ -1,23 +1,50 @@
-% Outline only. Replace each prompt when evidence and content are ready.
-\section{Background and Related Work}
-\label{sec:background-and-related-work}
+\section{Background and Design Rationale}
+\label{sec:background}
+\subsection{Temporal and Cross-sectional Representations}
+The gated recurrent formulation introduced by Cho et al. provides a compact
+sequence representation \cite{cho2014}. Here, the GRU operates on each stock's
+history with shared parameters across tickers. This is a design choice for
+temporal feature encoding, not a claim that the original machine-translation
+result establishes stock-prediction performance.
 
-\subsection{Stock Ranking and Risk-aware Prediction}
-\label{subsec:02-background-and-related-work-1}
-\placeholder{Introduce cross-sectional ranking, return, volatility, and the chosen risk-aware objective.}
+Vaswani et al. introduced attention-based Transformer sequence
+models \cite{vaswani2017}. In this project, stocks at one signal date are the
+tokens. Attention aggregates same-date peer information rather than decoding
+language or attending along the lookback axis. No ticker-order positional
+encoding is added. This arrangement motivates a cross-sectional encoder, while
+its predictive contribution is tested by removing branches in the ablation.
 
-\subsection{Learning to Rank}
-\label{subsec:02-background-and-related-work-2}
-\placeholder{Explain query-based ranking and pairwise learning objectives.}
+\subsection{Multi-task Learning and Task Selection}
+Multi-task learning shares representations while allowing separate prediction
+objectives \cite{ruder2017}. The project initially combines return regression,
+log-volatility regression, and a ranking objective. Such sharing is a hypothesis
+to evaluate: auxiliary losses can compete for shared capacity, and a model with
+more tasks need not improve the final ranking or portfolio. The retained
+experiments compare all heads with individual tasks instead of assuming that
+the proposal's full three-head configuration must be the final result.
 
-\subsection{Multi-task Learning}
-\label{subsec:02-background-and-related-work-3}
-\placeholder{Discuss shared representations, auxiliary tasks, and possible task conflicts.}
+\subsection{Learning-to-rank Objectives}
+Feng et al. formulate stock selection as a ranking task and incorporate
+time-dependent relations between stocks \cite{feng2019}. Their work motivates
+considering both temporal history and cross-stock information. The present
+study uses same-date attention rather than their temporal graph convolution;
+its features, universe, execution rules, and reported returns are not a
+replication of that study.
 
-\subsection{GRU and Transformer Encoders}
-\label{subsec:02-background-and-related-work-4}
-\placeholder{Review temporal encoding and attention across stocks with appropriate citations.}
+The RankNet/LambdaRank/LambdaMART family describes approaches to supervised
+ordering and metric-sensitive ranking \cite{burges2010}. The repository's neural
+LTR loss uses pairwise logistic terms weighted by the change in linear-gain
+NDCG caused by swapping a pair. It is an implemented neural objective, not a
+trained LightGBM LambdaMART baseline. A LightGBM baseline was not evaluated in
+the retained experiments.
 
-\subsection{Related Stock-ranking Approaches}
-\label{subsec:02-background-and-related-work-5}
-\placeholder{Compare verified related work and clarify differences from the proposed parallel architecture.}
+\subsection{Prediction Quality and Investment Quality}
+NDCG evaluates a ranked list using discounted graded relevance
+\cite{jarvelin2002}; this report uses the linear-gain convention specified in
+Section \ref{sec:experiments}. Spearman IC
+measures order agreement across a query. A portfolio instead realizes profits
+only on executed holdings and dates, with weight concentration and costs.
+Furthermore, the validation relevance is based on realized return-to-risk $q$,
+whereas the final network predicts return. These distinctions require separate
+ranking and portfolio tables. A financial comparison must also report risk
+and a matched random-selection baseline rather than only the best total return.

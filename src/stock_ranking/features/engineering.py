@@ -205,6 +205,15 @@ def compute_features(data, *, config=None, external=None, sessions=None) -> pd.D
     config = config or FeatureConfig()
     external = external or ExternalFeatureData()
     panel, calendars = _prepare_panel(data, sessions)
+    if external.financials is not None and "shares_outstanding" in external.financials:
+        known_shares = _pit_join(panel, external.financials, ["shares_outstanding"])["shares_outstanding"]
+        known_shares = pd.to_numeric(known_shares, errors="raise")
+        usable_shares = np.isfinite(known_shares) & known_shares.gt(0)
+        # Preserve the raw last-record decision in the audit. SEC shares have an
+        # explicit information date and a split basis compatible with stored Close.
+        panel["share_outstanding_raw"] = panel["share_outstanding"]
+        panel["shares_from_sec"] = usable_shares.to_numpy()
+        panel["share_outstanding"] = known_shares.where(usable_shares, panel["share_outstanding"])
     original_columns = list(panel.columns)
     work = pd.concat([_stock_features(stock.reset_index(drop=True), config)
                       for _, stock in panel.groupby(["market", "ticker_id"], sort=True)], ignore_index=True)

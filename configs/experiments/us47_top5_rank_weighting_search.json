@@ -1,0 +1,145 @@
+{
+  "experiment": "return_top5_signal_and_rank_weighting_extension",
+  "created_date": "2026-11-25",
+  "base_backtest_config": "configs/backtest/us_top5_h20.json",
+  "selection_scope": "Exploratory fixed search on validation 2022 and 2023; checkpoint epochs already selected within each validation fold, not fresh holdout performance",
+  "strategies": [
+    {
+      "name": "model_seed42",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed42"
+        ]
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "model_seed7",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed7"
+        ]
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "universe_every20",
+      "signal": null,
+      "rebalance_every": 20
+    },
+    {
+      "name": "seed42_rank075",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed42"
+        ]
+      },
+      "rebalance_every": 20,
+      "portfolio_overrides": {
+        "weighting": "rank",
+        "rank_weight_decay": 0.75,
+        "max_position_weight": 0.3
+      }
+    },
+    {
+      "name": "seed42_rank050",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed42"
+        ]
+      },
+      "rebalance_every": 20,
+      "portfolio_overrides": {
+        "weighting": "rank",
+        "rank_weight_decay": 0.5,
+        "max_position_weight": 0.35
+      }
+    },
+    {
+      "name": "seed7_rank075",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed7"
+        ]
+      },
+      "rebalance_every": 20,
+      "portfolio_overrides": {
+        "weighting": "rank",
+        "rank_weight_decay": 0.75,
+        "max_position_weight": 0.3
+      }
+    },
+    {
+      "name": "seed7_rank050",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed7"
+        ]
+      },
+      "rebalance_every": 20,
+      "portfolio_overrides": {
+        "weighting": "rank",
+        "rank_weight_decay": 0.5,
+        "max_position_weight": 0.35
+      }
+    }
+  ],
+  "folds": [
+    {
+      "year": 2022,
+      "source_backtest": "artifacts/backtests/us47-return-top5-fold2022-20261125",
+      "members": {
+        "seed42": {
+          "prediction_label": "seed42",
+          "checkpoint": "artifacts/modal/us47-improve-timefold-20261124T092923Z-b2139b/return_direct_fold2022_seed42/best_finetuned.pt"
+        },
+        "seed7": {
+          "prediction_label": "seed7",
+          "checkpoint": "artifacts/modal/us47-improve-timefold-20261124T092923Z-b2139b/return_direct_fold2022_seed7/best_finetuned.pt"
+        }
+      }
+    },
+    {
+      "year": 2023,
+      "source_backtest": "artifacts/backtests/us47-return-rank-top5-validation-2023-20261124",
+      "members": {
+        "seed42": {
+          "prediction_label": "return_control_seed42",
+          "checkpoint": "artifacts/modal/us47-improve-custom-20261124T143643Z-c7bd4c/return_control_seed42/best_finetuned.pt"
+        },
+        "seed7": {
+          "prediction_label": "return_control_seed7",
+          "checkpoint": "artifacts/modal/us47-improve-custom-20261124T143643Z-c7bd4c/return_control_seed7/best_finetuned.pt"
+        }
+      },
+      "reference_targets": "artifacts/modal/us47-improve-custom-20261124T092318Z-95058e/return_direct_h20/data/targets.parquet"
+    }
+  ],
+  "phase_offsets": [
+    0,
+    5,
+    10,
+    15
+  ],
+  "phase_strategies": [
+    "model_seed42",
+    "model_seed7",
+    "universe_every20",
+    "seed42_rank075",
+    "seed42_rank050",
+    "seed7_rank075",
+    "seed7_rank050"
+  ],
+  "success_rule": "Report deltas versus same-year model_seed42; no silent best-year or best-phase selection; preserve all previous packages",
+  "test_evaluated": false,
+  "overlap_policy": "H=20 always; R=10/5 uses 2/4 independent capital sleeves, Top-5 per sleeve; aggregated holdings may exceed five",
+  "trend_filter_policy": "Skip NEW cohorts when cross-sectional median past 60-session return <=0; retain fixed rebalance calendar and mature existing positions normally; cash earns zero.",
+  "prior_search": "artifacts/analysis/us47-top5-signal-search-20261125; complete original results preserved",
+  "adaptive_extension": "Rank-weight rules added after initial ensemble/momentum/cohort search did not beat the 2023 control; this is an additional validation search, not fresh confirmation."
+}

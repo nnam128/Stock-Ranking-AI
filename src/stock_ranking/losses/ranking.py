@@ -7,6 +7,18 @@ from torch.nn import functional as F
 from .contracts import TaskLoss, _validate_task_inputs, _validate_top_k, _zero_loss
 
 
+def dense_return_relevance(returns: Tensor, mask: Tensor) -> Tensor:
+    """Train-only dense ranks of observed returns, independent of realized q labels."""
+    labels = torch.zeros_like(returns)
+    with torch.no_grad():
+        for query in range(returns.shape[0]):
+            values = returns[query, mask[query], 0]
+            if not torch.isfinite(values).all():
+                raise ValueError("Labelled returns must be finite for return ranking")
+            labels[query, mask[query], 0] = torch.searchsorted(torch.unique(values, sorted=True), values).to(labels.dtype)
+    return labels
+
+
 class PairwiseNDCGLoss(nn.Module):
     def __init__(self, top_k: int) -> None:
         super().__init__()

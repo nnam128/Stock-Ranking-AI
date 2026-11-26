@@ -1,0 +1,18 @@
+{
+  "name": "us47_final_random_top5_baseline",
+  "final_config": "configs/final/us47_ndcg64_top5_rank.json",
+  "paths": 10000,
+  "master_seed": 20261125,
+  "primary_period": ["2024-01-02", "2026-08-31"],
+  "primary_offset": 0,
+  "diagnostic_offsets": [5, 10, 15],
+  "independent_annual_diagnostics": [2023, 2024, 2025, 2026],
+  "primary_metric": "total_return",
+  "secondary_metrics": ["annualized_sharpe", "max_drawdown"],
+  "random_rule": "Uniform independent full permutation of the same 20 tickers at each scheduled signal; first five get the same capped rank weights as the model. No replacement within a signal; replacement allowed across rebalances.",
+  "phase_pairing": "Reuse each trial's sequence of permutations for continuous phase offsets; the market entry dates change, not the random choices.",
+  "reference_audit_trials": [0, 1, 7, 42, 999, 5000, 9999],
+  "retraining": false,
+  "reselection": false,
+  "scope": "Conditional Monte Carlo on already inspected periods and a fixed historical universe. Model and portfolio were selected previously; randomization tails are descriptive and are not a search-adjusted proof of alpha. Annual diagnostics reset capital and phase; the primary portfolio carries both across years."
+}

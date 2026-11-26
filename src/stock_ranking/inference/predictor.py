@@ -11,14 +11,22 @@ from .contracts import (
     FeatureSchema, InferenceConfig, InferenceManifest, QueryMetadata,
     QueryRanking, RankedPrediction, TargetTransforms,
 )
-from .rank_fusion import fuse_ranks
+from .rank_fusion import FusedRanks, average_descending_ranks, fuse_ranks
 from .scoring import recover_and_score, recover_return, recover_volatility
 
 
 class PredictionPostprocessor:
-    def __init__(self, transforms: TargetTransforms, config: InferenceConfig) -> None:
+    def __init__(self, transforms: TargetTransforms, config: InferenceConfig, *, ranking_mode: str = "fusion") -> None:
+        if ranking_mode not in ("fusion", "return", "volatility", "ltr"):
+            raise ValueError("ranking_mode must be fusion, return, volatility or ltr")
         self.transforms = transforms
         self.config = config
+        self.ranking_mode = ranking_mode
+
+    @property
+    def required_heads(self):
+        return {"return": ("return",), "volatility": ("log_volatility",), "ltr": ("ranking",)}.get(
+            self.ranking_mode, self.config.required_heads)
 
     def process(
         self, outputs: ModelOutputs, metadata: Sequence[QueryMetadata],
@@ -30,7 +38,7 @@ class PredictionPostprocessor:
         the model's attention context. All scalar postprocessing runs on CPU.
         """
         outputs.validate()
-        if set(self.config.required_heads) - outputs.predictions.keys():
+        if set(self.required_heads) - outputs.predictions.keys():
             raise ValueError("enabled heads do not support the configured fusion_weight")
         if len(metadata) != outputs.valid_mask.shape[0]:
             raise ValueError("metadata must contain one entry per query")
@@ -79,7 +87,16 @@ class PredictionPostprocessor:
             tickers = [info.tickers[i] for i in indices]
             ltr = [scores[query, i, 0].item() for i in indices] if scores is not None else None
             risk_scores = [value[3] for value in recovered] if returns is not None and log_vols is not None else None
-            fused = fuse_ranks(risk_scores, ltr, tickers, self.config.fusion_weight)
+            if self.ranking_mode in ("return", "volatility"):
+                direct = ([value[0] for value in recovered] if self.ranking_mode == "return"
+                          else [-value[2] for value in recovered])
+                costs = average_descending_ranks(direct)
+                order = tuple(sorted(range(len(tickers)), key=lambda i: (costs[i], tickers[i])))
+                fused = FusedRanks(None, None, costs, order)
+            elif self.ranking_mode == "ltr":
+                fused = fuse_ranks(None, ltr, tickers, 0.)
+            else:
+                fused = fuse_ranks(risk_scores, ltr, tickers, self.config.fusion_weight)
             items = []
             for final_rank, i in enumerate(fused.order, start=1):
                 predicted_return, log_volatility, volatility, q = recovered[i]
@@ -118,7 +135,7 @@ class Predictor:
             raise ValueError("feature schema dimensions must match model config")
         if self.manifest.horizon != self.postprocessor.config.horizon:
             raise ValueError("inference horizon must match training manifest")
-        if set(self.postprocessor.config.required_heads) - self.model.heads.keys():
+        if set(self.postprocessor.required_heads) - self.model.heads.keys():
             raise ValueError("enabled heads do not support the configured fusion_weight")
 
     @torch.inference_mode()

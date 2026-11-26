@@ -13,6 +13,7 @@ from .cross_sectional import CrossSectionalTransformerEncoder
 from .fusion import ConcatFusion
 from .heads import ScalarPredictionHead
 from .multitask import MultitaskRankingModel
+from .output_fusion import OutputFusionModel
 from .temporal import TemporalGRUEncoder
 
 __all__ = [
@@ -27,6 +28,7 @@ __all__ = [
     "ModelInputs",
     "ModelOutputs",
     "MultitaskRankingModel",
+    "OutputFusionModel",
     "ScalarPredictionHead",
     "TemporalGRUEncoder",
 ]

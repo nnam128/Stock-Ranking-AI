@@ -28,13 +28,23 @@ class LossConfig:
     log_volatility_weight: float = 0.2
     ranking_weight: float = 1.0
     huber_delta: float = 1.0
+    return_ranking_weight: float = 0.0
+    return_ranking_top_k: int = 5
+    return_tail_weight: float = 1.0
+    return_tail_top_k: int = 5
+    return_spearman_weight: float = 0.0
+    return_spearman_temperature: float = 1.0
 
     def __post_init__(self) -> None:
         _validate_top_k(self.top_k)
-        for name in ("return_weight", "log_volatility_weight", "ranking_weight"):
+        _validate_top_k(self.return_ranking_top_k)
+        _validate_top_k(self.return_tail_top_k)
+        _validate_scalar("return_tail_weight", self.return_tail_weight, allow_zero=False)
+        for name in ("return_weight", "log_volatility_weight", "ranking_weight", "return_ranking_weight", "return_spearman_weight"):
             _validate_scalar(name, getattr(self, name))
         _validate_scalar("huber_delta", self.huber_delta, allow_zero=False)
-        if not any((self.return_weight, self.log_volatility_weight, self.ranking_weight)):
+        _validate_scalar("return_spearman_temperature", self.return_spearman_temperature, allow_zero=False)
+        if not any((self.return_weight, self.log_volatility_weight, self.ranking_weight, self.return_ranking_weight, self.return_spearman_weight)):
             raise ValueError("at least one task weight must be positive")
 
 
@@ -83,6 +93,8 @@ class MultitaskLossResult:
     return_loss: TaskLoss
     log_volatility_loss: TaskLoss
     ranking_loss: TaskLoss
+    return_ranking_loss: TaskLoss | None = None
+    return_spearman_loss: TaskLoss | None = None
 
 
 def _validate_task_inputs(predictions: Tensor, targets: Tensor, mask: Tensor) -> None:

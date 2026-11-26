@@ -1,0 +1,43 @@
+{
+  "status": "verified",
+  "completion_date": "2026-11-26",
+  "pdf_pages": 40,
+  "figure_count": 13,
+  "table_count": 30,
+  "reference_count": 12,
+  "pdf_sha256": "a1ada737c1ccf01e08ba4486116af3958ec76cca94020e92bd6b481145adca06",
+  "source_files_hashes_verified": 99,
+  "experiment_source_hashes_verified": 63,
+  "regenerated_numeric_table_files": 24,
+  "numeric_tables_equal_to_previous_verified_report": true,
+  "unresolved_references": false,
+  "uncited_references": false,
+  "latex_overfull_boxes": false,
+  "software_tests": {
+    "passed": 451,
+    "duration_seconds": 50.66,
+    "command": "OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python -m pytest -q"
+  },
+  "loaded_model": {
+    "parameters": 598017,
+    "branch_mode": "parallel",
+    "heads": [
+      "return"
+    ]
+  },
+  "model_or_strategy_changed": false,
+  "new_training_or_backtest": false,
+  "root_readme_bytes": 0,
+  "corrected_feature_ablation_cohort_order": true,
+  "bibliography_sources_verified": true,
+  "visual_review": "Full report previously reviewed; updated footer and final PDF rendered after course-title replacement.",
+  "previous_archive_rebuild_verified": true,
+  "compiled_from_current_source": true,
+  "source_archive_removed_during_cleanup": true,
+  "old_report_pdf_removed_during_cleanup": true,
+  "source_root": "reports",
+  "relocation_verified": true,
+  "pdf_path": "reports/p4ai_ds_group10_report.pdf",
+  "course_name": "Programming for Artificial Intelligence and Data Science",
+  "abbreviated_course_name_removed": true
+}

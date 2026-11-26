@@ -1,31 +1,62 @@
-% Outline only. Replace each prompt when evidence and content are ready.
-\section{Proposed Multi-task Model}
-\label{sec:proposed-model}
+\section{Model Architecture and Final Configuration}
+\label{sec:model}
+\subsection{Parallel Encoders}
+The final network is \texttt{MultitaskRankingModel} in \texttt{parallel} mode.
+A shared GRU reads the 20 chronological feature vectors for each ticker. It
+uses two layers, hidden dimension 128, and the final hidden state of the top
+layer as that stock's temporal representation. Parameters are shared across
+tickers; recurrent states are not passed between different stocks.
 
-\subsection{Overall Parallel Architecture}
-\label{subsec:06-proposed-model-1}
-\placeholder{Describe the parallel temporal and cross-sectional branches and per-ticker prediction flow.}
+The cross-sectional branch projects 37 snapshot features to 128 dimensions and
+applies two Transformer encoder blocks. Each block has eight attention heads,
+feed-forward width 512, GELU activation, dropout, and post-residual LayerNorm.
+Stocks within a query attend to one another; different dates in a batch do not.
+There is no ticker positional encoding, so the model does not assign economic
+meaning to an arbitrary ticker-array position.
 
-\subsection{Temporal GRU Encoder}
-\label{subsec:06-proposed-model-2}
-\placeholder{Specify shared weights, sequence order, valid histories, and temporal embeddings.}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+ every node/.style={align=center,font=\small},
+ block/.style={draw,rounded corners=2pt,fill=blue!4,text width=4.5cm,minimum height=1cm},
+ flow/.style={-Stealth,semithick}]
+\node[block] (t) at (-3,0) {Temporal input\\$[B,20,20,10]$};
+\node[block] (s) at (3,0) {Same-date snapshot\\$[B,20,37]$};
+\node[block] (g) at (-3,-1.5) {GRU 128, two layers\\last hidden per ticker};
+\node[block] (a) at (3,-1.5) {Transformer 128, two blocks\\eight heads, FF512};
+\node[block,text width=8cm] (f) at (0,-3.2) {Separate LayerNorms; ticker-aligned concat 256\\Linear256$\rightarrow $128, GELU, dropout};
+\node[block,text width=8cm] (h) at (0,-4.9) {One return MLP: 128$\rightarrow $64$\rightarrow $32$\rightarrow $1\\standardized horizon log return for each ticker};
+\node[block,text width=8cm] (o) at (0,-6.6) {Inverse transform; sort predicted return\\Top -5; rank-weighted investment portfolio};
+\draw[flow] (t)--(g);\draw[flow] (s)--(a);
+\draw[flow] (g.south)--(f.north west);\draw[flow] (a.south)--(f.north east);
+\draw[flow] (f)--(h);\draw[flow] (h)--(o);
+\end{tikzpicture}
+\caption{Final model and downstream portfolio. Both encoders serve the return head.}
+\label{fig:final-architecture}
+\end{figure}
 
-\subsection{Cross-sectional Transformer Encoder}
-\label{subsec:06-proposed-model-3}
-\placeholder{Specify token projection, attention masks, and permutation consistency across ticker order.}
+\subsection{Fusion and Return Head}
+For ticker $ i $, the encoder outputs are fused as
+\begin{equation}
+ u_i=\operatorname{Dropout}\!\left(\operatorname{GELU}\!
+ \left(W_f[\operatorname{LN}_t(e_i^{(t)});\operatorname{LN}_c(e_i^{(c)})]+b_f\right)\right).
+\end{equation}
+This maps 256 concatenated dimensions to 128. A ticker-shared scalar MLP with
+hidden widths 64 and 32 predicts standardized return. Each hidden layer uses
+GELU and dropout 0.1; the final scalar is linear. No sigmoid or sorting is part
+of the neural output. The total parameter count is 598,017.
 
-\subsection{Ticker-aligned Feature Fusion}
-\label{subsec:06-proposed-model-4}
-\placeholder{Describe normalization, concatenation, and the fusion MLP for matching tickers.}
+The saved target mean $\mu_r $ and positive scale $\sigma_r $ recover physical units:
+\begin{equation}
+ \widehat r_{t,i}=\sigma_r\widehat z_{t,i}+\mu_r.
+\end{equation}
+The final model has no active volatility or LTR head. ``Return-only'' describes
+its prediction task, not removal of the Transformer branch.
 
-\subsection{Return Prediction Head}
-\label{subsec:06-proposed-model-5}
-\placeholder{Document the standardized return output and training-target contract.}
-
-\subsection{Log-volatility Prediction Head}
-\label{subsec:06-proposed-model-6}
-\placeholder{Document log-volatility output, target transformation, and inverse transformation.}
-
-\subsection{Learning-to-Rank Head}
-\label{subsec:06-proposed-model-7}
-\placeholder{Document continuous ranking scores and any supported head ablations.}
+\subsection{Multi-task Framework and Ablation Modes}
+The framework also supports independent log-volatility and LTR heads sharing
+the fused representation, and GRU-only/Transformer-only modes that physically
+omit the unused encoder. Output fusion instead combines ranks from independent
+networks, as tested in Section \ref{sec:experiments}. These are experimental
+configurations. The final model remains the parallel return-only network;
+Appendix \ref{app:config} records its configuration and checkpoint identity.

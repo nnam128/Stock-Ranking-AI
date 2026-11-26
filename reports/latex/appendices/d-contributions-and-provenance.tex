@@ -1,15 +1,37 @@
-% Outline only. Replace each prompt when evidence and content are ready.
-\section{Contributions and Report Provenance}
-\label{sec:contributions-and-provenance}
+\section{Provenance and Research Integrity}
+\label{app:provenance}
+\subsection{Source and Artifact Identity}
+The authoritative model and portfolio specification is
+\path{configs/final/us47_ndcg64_top5_rank.json}. The report asset-generation
+revision, source-file SHA-256 values, and final checkpoint hash are recorded
+in the adjacent \path{evidence_manifest.json}. The \path{reports/} directory contains LaTeX sources, figure assets,
+and tabular evidence needed to compile the report.
+Original checkpoints and market datasets remain separate repository inputs.
 
-\subsection{Team Contributions}
-\label{subsec:d-contributions-and-provenance-1}
-\placeholder{Record agreed responsibilities and completed contributions with supporting deliverables.}
+Academic references establish methodological background and feature-family
+motivation. All reported performance numbers come from this project's retained
+experiments, not from those papers. Report finalization performs no new model
+training, checkpoint selection, or market-data download. Annual random
+attributions are calculations on saved Monte Carlo NAV paths.
 
-\subsection{Report Sources and Version History}
-\label{subsec:d-contributions-and-provenance-2}
-\placeholder{Record the proposal, source revision, data versions, and report revision used.}
+\subsection{Evaluation Scope and Limitations}
+The retained final model is the 47-feature, parallel GRU--Transformer network
+with one return head, seed 7, and supervised checkpoint epoch 10. Its
+validation checkpoint criterion is q NDCG@10, while the investment rule
+selects five stocks by predicted return. The main 216.50\% result belongs to
+the original continuous 2024--August 2026 calendar and capped rank weights.
+It is distinct from annual-reset, alternative-seed, and tail-loss experiments.
 
-\subsection{AI Assistance Declaration}
-\label{subsec:d-contributions-and-provenance-3}
-\placeholder{Complete the declaration with the tools and assistance actually used, according to course requirements.}
+The evaluation includes equal-weight and random baselines, adverse annual
+cases, and shifted calendars. Validation was reused and later periods were
+previously inspected during development. The report therefore makes no
+new untouched-holdout or search-adjusted investment-alpha claim. Software
+and accounting checks support reproducibility without guaranteeing financial
+performance.
+
+\subsection{AI Assistance}
+An AI coding assistant supported experiment implementation, organization of
+retained artifacts, report drafting, literature lookup, numerical consistency
+checks, and PDF layout verification. This disclosure records the assistance
+used in producing the project. Responsibility for the submitted work and its
+interpretation remains with the project authors.

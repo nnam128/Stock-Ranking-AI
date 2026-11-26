@@ -1,0 +1,257 @@
+{
+  "experiment": "return_top5_fixed_signal_search",
+  "created_date": "2026-11-25",
+  "base_backtest_config": "configs/backtest/us_top5_h20.json",
+  "selection_scope": "Exploratory fixed search on validation 2022 and 2023; checkpoint epochs already selected within each validation fold, not fresh holdout performance",
+  "strategies": [
+    {
+      "name": "model_seed42",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed42"
+        ]
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "model_seed7",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed7"
+        ]
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "ensemble_mean",
+      "signal": {
+        "method": "mean",
+        "members": [
+          "seed7",
+          "seed42"
+        ]
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "ensemble_ranks",
+      "signal": {
+        "method": "rank_mean",
+        "members": [
+          "seed7",
+          "seed42"
+        ]
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "seed42_momentum20",
+      "signal": {
+        "method": "momentum_blend",
+        "members": [
+          "seed42"
+        ],
+        "momentum_lookback": 20,
+        "model_weight": 0.75
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "seed42_momentum60",
+      "signal": {
+        "method": "momentum_blend",
+        "members": [
+          "seed42"
+        ],
+        "momentum_lookback": 60,
+        "model_weight": 0.75
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "seed7_momentum20",
+      "signal": {
+        "method": "momentum_blend",
+        "members": [
+          "seed7"
+        ],
+        "momentum_lookback": 20,
+        "model_weight": 0.75
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "seed7_momentum60",
+      "signal": {
+        "method": "momentum_blend",
+        "members": [
+          "seed7"
+        ],
+        "momentum_lookback": 60,
+        "model_weight": 0.75
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "momentum20_only",
+      "signal": {
+        "method": "momentum",
+        "members": [],
+        "momentum_lookback": 20
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "momentum60_only",
+      "signal": {
+        "method": "momentum",
+        "members": [],
+        "momentum_lookback": 60
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "seed42_cohorts10",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed42"
+        ]
+      },
+      "rebalance_every": 10
+    },
+    {
+      "name": "seed42_cohorts5",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed42"
+        ]
+      },
+      "rebalance_every": 5
+    },
+    {
+      "name": "seed7_cohorts10",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed7"
+        ]
+      },
+      "rebalance_every": 10
+    },
+    {
+      "name": "seed7_cohorts5",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed7"
+        ]
+      },
+      "rebalance_every": 5
+    },
+    {
+      "name": "universe_every20",
+      "signal": null,
+      "rebalance_every": 20
+    },
+    {
+      "name": "universe_every10",
+      "signal": null,
+      "rebalance_every": 10
+    },
+    {
+      "name": "universe_every5",
+      "signal": null,
+      "rebalance_every": 5
+    },
+    {
+      "name": "seed42_trend60",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed42"
+        ],
+        "momentum_lookback": 60,
+        "trend_filter": true
+      },
+      "rebalance_every": 20
+    },
+    {
+      "name": "seed7_trend60",
+      "signal": {
+        "method": "single",
+        "members": [
+          "seed7"
+        ],
+        "momentum_lookback": 60,
+        "trend_filter": true
+      },
+      "rebalance_every": 20
+    }
+  ],
+  "folds": [
+    {
+      "year": 2022,
+      "source_backtest": "artifacts/backtests/us47-return-top5-fold2022-20261125",
+      "members": {
+        "seed42": {
+          "prediction_label": "seed42",
+          "checkpoint": "artifacts/modal/us47-improve-timefold-20261124T092923Z-b2139b/return_direct_fold2022_seed42/best_finetuned.pt"
+        },
+        "seed7": {
+          "prediction_label": "seed7",
+          "checkpoint": "artifacts/modal/us47-improve-timefold-20261124T092923Z-b2139b/return_direct_fold2022_seed7/best_finetuned.pt"
+        }
+      }
+    },
+    {
+      "year": 2023,
+      "source_backtest": "artifacts/backtests/us47-return-rank-top5-validation-2023-20261124",
+      "members": {
+        "seed42": {
+          "prediction_label": "return_control_seed42",
+          "checkpoint": "artifacts/modal/us47-improve-custom-20261124T143643Z-c7bd4c/return_control_seed42/best_finetuned.pt"
+        },
+        "seed7": {
+          "prediction_label": "return_control_seed7",
+          "checkpoint": "artifacts/modal/us47-improve-custom-20261124T143643Z-c7bd4c/return_control_seed7/best_finetuned.pt"
+        }
+      },
+      "reference_targets": "artifacts/modal/us47-improve-custom-20261124T092318Z-95058e/return_direct_h20/data/targets.parquet"
+    }
+  ],
+  "phase_offsets": [
+    0,
+    5,
+    10,
+    15
+  ],
+  "phase_strategies": [
+    "model_seed42",
+    "model_seed7",
+    "ensemble_mean",
+    "ensemble_ranks",
+    "seed42_momentum20",
+    "seed42_momentum60",
+    "seed7_momentum20",
+    "seed7_momentum60",
+    "momentum20_only",
+    "momentum60_only",
+    "seed42_cohorts10",
+    "seed42_cohorts5",
+    "seed7_cohorts10",
+    "seed7_cohorts5",
+    "universe_every20",
+    "universe_every10",
+    "universe_every5",
+    "seed42_trend60",
+    "seed7_trend60"
+  ],
+  "success_rule": "Report deltas versus same-year model_seed42; no silent best-year or best-phase selection; preserve all previous packages",
+  "test_evaluated": false,
+  "overlap_policy": "H=20 always; R=10/5 uses 2/4 independent capital sleeves, Top-5 per sleeve; aggregated holdings may exceed five",
+  "trend_filter_policy": "Skip NEW cohorts when cross-sectional median past 60-session return <=0; retain fixed rebalance calendar and mature existing positions normally; cash earns zero."
+}

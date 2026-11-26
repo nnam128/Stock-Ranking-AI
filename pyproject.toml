@@ -9,6 +9,9 @@ description = "Parallel temporal and cross-sectional stock ranking model"
 requires-python = ">=3.10"
 dependencies = ["torch>=2.3", "numpy>=1.26", "pandas>=2.2"]
 
+[project.optional-dependencies]
+backtest = ["pyarrow>=14", "exchange-calendars>=4.5", "matplotlib>=3.8"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 

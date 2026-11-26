@@ -1,0 +1,12 @@
+{
+  "initial_cash": 100000,
+  "top_k": 5,
+  "holding_period": 20,
+  "rebalance_every": 20,
+  "commission_bps": 5,
+  "slippage_bps": 5,
+  "annual_risk_free_rate": 0,
+  "sessions_per_year": 252,
+  "terminal_policy": "liquidate",
+  "rank_buffer": 7
+}

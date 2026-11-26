@@ -1,0 +1,104 @@
+{
+  "stage": "quarterly_walkforward",
+  "signal_dates": null,
+  "validation_seeds": [
+    42,
+    7
+  ],
+  "test_evaluated": false,
+  "validation_epoch_selection": false,
+  "checkpoint_selection_includes_initial": false,
+  "protocol": "Fixed initial 10 epochs; Apr/Jul/Oct 5 epochs on last 252 matured queries, LR x0.1. Frozen initial transforms. Compare frozen initial weights on the identical full-year stream; never reset holdings at quarter boundaries.",
+  "jobs": [
+    {
+      "branch_mode": "parallel",
+      "head_mode": "return",
+      "horizon": 20,
+      "lookback": 20,
+      "dataset_overrides": {
+        "top_k": 10
+      },
+      "selection_metric_override": "ndcg",
+      "seed_override": 42,
+      "initialization_scope": "all",
+      "initialize_from": "us47-improve-custom-20261124T093421Z-9366ff/return_direct_full_seed42/backbone_pretrained.pt",
+      "use_pretraining": false,
+      "name": "walkforward_2023_seed42",
+      "candidate": "walkforward",
+      "walkforward_options": {
+        "initial_epochs": 10,
+        "update_epochs": 5,
+        "rolling_queries": 252,
+        "learning_rate_factor": 0.1
+      }
+    },
+    {
+      "branch_mode": "parallel",
+      "head_mode": "return",
+      "horizon": 20,
+      "lookback": 20,
+      "dataset_overrides": {
+        "top_k": 10
+      },
+      "selection_metric_override": "ndcg",
+      "seed_override": 7,
+      "initialization_scope": "all",
+      "initialize_from": "us47-improve-custom-20261124T093421Z-9366ff/return_direct_full_seed7/backbone_pretrained.pt",
+      "use_pretraining": false,
+      "name": "walkforward_2023_seed7",
+      "candidate": "walkforward",
+      "walkforward_options": {
+        "initial_epochs": 10,
+        "update_epochs": 5,
+        "rolling_queries": 252,
+        "learning_rate_factor": 0.1
+      }
+    },
+    {
+      "branch_mode": "parallel",
+      "head_mode": "return",
+      "horizon": 20,
+      "lookback": 20,
+      "dataset_overrides": {
+        "top_k": 10
+      },
+      "selection_metric_override": "ndcg",
+      "seed_override": 42,
+      "initialization_scope": "all",
+      "initialize_from": "us47-improve-timefold-20261124T092923Z-b2139b/return_direct_fold2022_seed42/backbone_pretrained.pt",
+      "use_pretraining": false,
+      "data_config_override": "configs/data/us_47_fold2022.json",
+      "name": "walkforward_2022_seed42",
+      "candidate": "walkforward",
+      "walkforward_options": {
+        "initial_epochs": 10,
+        "update_epochs": 5,
+        "rolling_queries": 252,
+        "learning_rate_factor": 0.1
+      }
+    },
+    {
+      "branch_mode": "parallel",
+      "head_mode": "return",
+      "horizon": 20,
+      "lookback": 20,
+      "dataset_overrides": {
+        "top_k": 10
+      },
+      "selection_metric_override": "ndcg",
+      "seed_override": 7,
+      "initialization_scope": "all",
+      "initialize_from": "us47-improve-timefold-20261124T092923Z-b2139b/return_direct_fold2022_seed7/backbone_pretrained.pt",
+      "use_pretraining": false,
+      "data_config_override": "configs/data/us_47_fold2022.json",
+      "name": "walkforward_2022_seed7",
+      "candidate": "walkforward",
+      "walkforward_options": {
+        "initial_epochs": 10,
+        "update_epochs": 5,
+        "rolling_queries": 252,
+        "learning_rate_factor": 0.1
+      }
+    }
+  ]
+}
