@@ -95,7 +95,13 @@ a search-adjusted significance level, a probability of future success, or a
 proof that the observed result is independent of selection bias.
 
 \subsection{Calendar Sensitivity}
-\begin{table}[htbp]
+The final policy keeps prediction horizon $H=20$ and rebalance interval $R=20$.
+These are distinct choices: forecasts are available every eligible session,
+but a calendar with offset $\delta$ acts only on signals at
+$t_0+\delta+20k$. Each selected signal uses fresh information and predicts
+the next 20-session open-to-open return. Shifting the calendar does not delay
+execution of an old forecast, shorten its horizon, or change model weights.
+\begin{table}[H]
 \centering \input{tables/phase_sensitivity}
 \caption{Primary period with the first signal delayed by 0/5/10/15 sessions.
 Both model and random use the same shifted schedule and final liquidation date.}
@@ -107,6 +113,29 @@ across offsets. The model's return percentile declines from 97.90 to 75.88,
 59.07, and 53.71. At offsets 10/15, model Sharpe 0.822/0.777 is below random
 median 0.911/0.849. A claim of broad superiority is not supported by this
 calendar sensitivity. No offset is selected anew for the final strategy.
+
+A stock in the predicted Top 5 on a shifted signal date is not necessarily
+in the realized Top 5 over that date's subsequent holding window. Overlapping
+20-session target windows do not guarantee identical rankings, realized
+returns, or prediction errors. A calendar shift selects a different subset
+of daily forecasts throughout the entire experiment, changes entry and exit
+prices, and can replace selected names. A name leaving the daily Top 5 between
+scheduled decisions is not sold early under this policy.
+
+The allocation places 69.67\% of target capital in the first two ranks.
+Errors or favorable outcomes in these positions can therefore have a large
+effect, and returns compound across successive holding windows. Startup
+cash and different final partial windows also affect shifted accounts.
+
+\finding{The evidence supports schedule-dependent performance, not an
+automatic penalty for shifting dates. From offset 0 to 15, model return falls
+from 216.50\% to 70.78\%, while matched random median return falls from
+80.36\% to 66.68\%. The much larger model decline is consistent with
+calendar-dependent selection outcomes amplified by concentration and
+compounding. It does not establish which trades or market events explain
+the gap, nor prove that forecast skill decays after 10--15 sessions.
+The original calendar is retained, but its high return must be reported
+together with the weaker shifted-calendar results.}
 
 \subsection{Yearly Attribution of the Continuous Account}
 \begin{table}[htbp]

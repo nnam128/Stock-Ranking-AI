@@ -32,6 +32,10 @@ Các mục nên đọc trước:
   cao hơn 90,90% về Sharpe. Khi dịch lịch thêm 10–15 phiên, return percentile
   giảm còn 59,07% và 53,71%. Không diễn giải tail 2,10% như bằng chứng đã hiệu
   chỉnh mọi lần tìm kiếm model/policy.
+  Bổ sung giải thích shift: mỗi lịch lấy dự đoán mới ở một tập ngày khác nhau,
+  vẫn giữ H20/R20; Top-5 dự đoán không bảo đảm Top-5 thực tế. Tỷ trọng tập trung
+  và lãi kép có thể khuếch đại khác biệt, nhưng chưa tách được đóng góp nhân quả
+  của từng yếu tố. Giữ nguyên chiến lược cũ; chưa chạy thử mua hằng ngày.
 - **Mục 10.6–10.7:** tách rõ lợi nhuận từng năm của tài khoản đang chạy liên tục
   với việc mở tài khoản mới đầu mỗi năm. Riêng 2025 là +39,73% trong continuous
   account, nhưng +16,14% khi reset đầu năm. Hai cách có holdings/phase khác nhau.

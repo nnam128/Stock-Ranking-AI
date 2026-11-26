@@ -1,7 +1,7 @@
 {
   "status": "visual review draft",
   "main": "main.tex",
-  "pdf_pages": 39,
+  "pdf_pages": 40,
   "figure_count": 13,
   "table_count": 29,
   "language": "English, following the existing report template",
@@ -284,8 +284,8 @@
     },
     {
       "path": "review_notes_vi.md",
-      "sha256": "471908ca43bd892ed02254294ad68dce5bd617ea266799c7d805067afab276ac",
-      "bytes": 3363
+      "sha256": "7ffa0989c7007daca1297fbb136d1dfd980d2cd6929063c22bd24817b3d32f22",
+      "bytes": 3779
     },
     {
       "path": "sections/01-introduction.tex",
@@ -334,8 +334,8 @@
     },
     {
       "path": "sections/10-portfolio-backtesting.tex",
-      "sha256": "3b2cd4cecbb689889b815115d5f49c02eff7c1be760fa858768291025094b89c",
-      "bytes": 9051
+      "sha256": "2f82b0dd5bad3f2cab3fe2237d1a51ccf5112a39a59f2bbf3e019cfc1ac458f9",
+      "bytes": 10922
     },
     {
       "path": "sections/11-software-architecture-and-demo.tex",
