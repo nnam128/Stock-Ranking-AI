@@ -1,0 +1,37 @@
+\section{Provenance and Research Integrity}
+\label{app:provenance}
+\subsection{Source and Artifact Identity}
+The authoritative model and portfolio specification is
+\path{configs/final/us47_ndcg64_top5_rank.json}. The report asset-generation
+revision, source-file SHA-256 values, and final checkpoint hash are recorded
+in the adjacent \path{evidence_manifest.json}. The source archive contains
+LaTeX, figure assets, and tabular evidence needed to compile the report.
+Original checkpoints and market datasets remain separate repository inputs.
+
+Academic references establish methodological background and feature-family
+motivation. All reported performance numbers come from this project's retained
+experiments, not from those papers. Report finalization performs no new model
+training, checkpoint selection, or market-data download. Annual random
+attributions are calculations on saved Monte Carlo NAV paths.
+
+\subsection{Evaluation Scope and Limitations}
+The retained final model is the 47-feature, parallel GRU--Transformer network
+with one return head, seed 7, and supervised checkpoint epoch 10. Its
+validation checkpoint criterion is q NDCG@10, while the investment rule
+selects five stocks by predicted return. The main 216.50\% result belongs to
+the original continuous 2024--August 2026 calendar and capped rank weights.
+It is distinct from annual-reset, alternative-seed, and tail-loss experiments.
+
+The evaluation includes equal-weight and random baselines, adverse annual
+cases, and shifted calendars. Validation was reused and later periods were
+previously inspected during development. The report therefore makes no
+new untouched-holdout or search-adjusted investment-alpha claim. Software
+and accounting checks support reproducibility without guaranteeing financial
+performance.
+
+\subsection{AI Assistance}
+An AI coding assistant supported experiment implementation, organization of
+retained artifacts, report drafting, literature lookup, numerical consistency
+checks, and PDF layout verification. This disclosure records the assistance
+used in producing the project. Responsibility for the submitted work and its
+interpretation remains with the project authors.

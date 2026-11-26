@@ -1,9 +1,10 @@
-"""Prepare review-report tables and figures from retained experiment artifacts.
+"""Prepare report tables and figures from retained experiment artifacts.
 
 No training, model selection or backtest is performed. The continuous annual
 random diagnostics are computed from the already saved Monte Carlo NAV paths.
 """
 
+import argparse
 from dataclasses import asdict
 import hashlib
 import json
@@ -24,6 +25,7 @@ from stock_ranking.features.contracts import FEATURE_NAMES
 
 REPORT = ROOT / "reports/review_20261125"
 LATEX = REPORT / "latex"
+REPORT_STATUS = "review draft"
 SOURCES = {}
 
 
@@ -196,7 +198,7 @@ def prepare():
     (REPORT / "evidence_manifest.json").write_text(json.dumps({
         "source_revision": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
         "generator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "report_status": "review draft", "source_sha256": SOURCES,
+        "report_status": REPORT_STATUS, "source_sha256": SOURCES,
         "primary_checkpoint_sha256": final["checkpoint"]["sha256"],
         "no_training_or_reselection": True, "test_and_reserve_previously_inspected": True,
         "note": "Tables are regenerated from retained CSV/JSON; continuous annual random summaries are derived from saved NAV, not new backtests."
@@ -213,7 +215,7 @@ def draw(window, ablation, feature_ci, phases, random_root, base, real, equal5):
     plt.rcParams.update({"font.size": 10, "axes.spines.top": False, "axes.spines.right": False})
     root = ROOT / random_root
     d = root / "continuous_2024_2026_aug_offset0"
-    bands = pd.read_csv(d / "random_nav_bands.csv", parse_dates=["date"])
+    bands = pd.read_csv(source(d / "random_nav_bands.csv"), parse_dates=["date"])
     fig, axes = plt.subplots(2, 1, figsize=(9, 6), sharex=True, layout="constrained", gridspec_kw={"height_ratios": [2, 1]})
     axes[0].fill_between(bands.date, bands.p5/100000, bands.p95/100000, color="#97bdd8", alpha=.25, label="Random pointwise 5-95%")
     axes[0].plot(bands.date, bands.p50/100000, color="#4c7899", label="Random pointwise median")
@@ -263,4 +265,12 @@ def draw(window, ablation, feature_ci, phases, random_root, base, real, equal5):
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--report-dir", type=Path, default=REPORT,
+                        help="Report directory containing latex/ and evidence/.")
+    parser.add_argument("--status", choices=("review draft", "final report"), default=REPORT_STATUS)
+    args = parser.parse_args()
+    REPORT = args.report_dir.resolve()
+    LATEX = REPORT / "latex"
+    REPORT_STATUS = args.status
     prepare()

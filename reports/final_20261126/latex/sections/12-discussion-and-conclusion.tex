@@ -1,0 +1,66 @@
+\section{Discussion and Conclusion}
+\label{sec:conclusion}
+\subsection{What the Experiments Support}
+The historical branch/task study favors using both encoders with return-only
+prediction over its tested single-branch and three-head alternatives. This
+supports retaining the parallel representation and a simpler supervised task
+under that protocol. The single-seed confidence interval does not establish
+a universal advantage of removing auxiliary heads.
+
+More elaborate interventions do not improve consistently. Output fusion
+underperforms concat on the main historical ranking metric; EMA/SWA are mixed;
+tail-weighted Huber improves 2023 and worsens 2022; OHLCV/rank additions fail to
+raise the prioritized four-run mean NDCG. These negative and regime-dependent
+findings are part of the report, not discarded trials.
+
+\subsection{Where the Investment Strategy Is Better}
+On the original continuous 2024--August 2026 calendar, the final model/rank
+portfolio beats equal 20 by 117.88 p.p. in total return and ends with 59.35\%
+more wealth. It exceeds 97.90\% of matched random paths in return. This is a
+meaningful conditional result under the specified universe, prices, and costs.
+The same prediction stream with equal Top 5 weights performs less strongly,
+showing that allocation materially contributes to the final outcome.
+
+The advantage is weaker after risk adjustment and unstable across entry
+phases. Model Sharpe is only 0.115 above equal 20; its drawdown and volatility
+are larger. With 10--15-session shifts, return performance moves close to the
+middle of the random distribution. A standalone 2025 account also trails both
+random median and equal 20. The current evidence therefore supports a
+calendar-specific return gain, not robust dominance across return, risk,
+years, and starting dates.
+
+\subsection{Threats to Validity}
+First, the universe is fixed, technology/growth-heavy, and includes two share
+classes of one company; historical membership/survivorship effects remain.
+Second, only a small number of labeled daily queries are available, and
+overlapping 20-session outcomes make independent-day inference inappropriate.
+The retained block bootstraps address local dependence only partially.
+Third, repeated model, epoch, metric, and portfolio comparisons use reused
+validation and already-inspected later periods. Neither the NDCG confidence
+intervals nor the random portfolio tail correct all those selection effects.
+
+Fourth, adjusted-open fractional trading, fixed spreads/costs, and unrestricted
+capital deployment omit liquidity, market impact, taxes, and a real
+corporate-action ledger. Source filing-date joins and train-only model
+transforms do not make the entire historical database immune to revisions
+or upstream-preparation choices. These limitations constrain financial and
+causal interpretations even when accounting replay is exact.
+
+\subsection{Next Research Steps}
+The first priority is a genuinely unseen evaluation period with a locked
+checkpoint, metric, universe policy, costs, and rebalance schedule. Robustness
+should average or otherwise prespecify multiple phases instead of selecting
+the best one. Cost/impact and broader point-in-time-universe sensitivity should
+precede real-trading conclusions. Further model development can examine
+objective alignment with realized return, scratch versus SSL initialization,
+and fresh pretraining for added inputs. Each requires a controlled comparison
+and a new evaluation budget rather than maximizing the already-used sample.
+
+\subsection{Conclusion}
+The project delivers a reproducible parallel GRU--Transformer ranking and
+investment research pipeline with explicit evidence for its selected model.
+The final 47-feature return-only network and rank Top 5 policy show strong
+total return in the original retained period, while random/equal-weight
+baselines and calendar diagnostics expose important limits. The final claim
+is conditional performance with transparent uncertainty; dependable
+out-of-sample investment superiority remains unestablished.

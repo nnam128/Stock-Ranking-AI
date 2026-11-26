@@ -1,0 +1,78 @@
+\section{Supplementary Results and Source Map}
+\label{app:supplement}
+\subsection{Soft-Spearman and Selection Study}
+The following historical means cover two seeds and 2022/2023 folds.
+\texttt{q10} selects epochs by $ q $ NDCG@10; \texttt{ret5} selects by return
+NDCG@5. All rows build on the tail-weighted candidate, so the zero-coefficient
+control is not the ordinary-Huber final model. The historical selection rule
+prioritized return NDCG@5, then return IC; this differs from the final-model
+selection priority. The best row should not be mixed with a different model's
+checkpoint, backtest return, or validation metric.
+\begin{table}[htbp]
+\centering \input{tables/soft_spearman}
+\caption{Historical soft-Spearman protocols, four-run means.}
+\end{table}
+The selected coefficient 0.05/return-NDCG@5 protocol has negative historical
+mean return IC even though it improves that study's Top 5 metric. This further
+illustrates why one favorable number does not summarize all ranking quality.
+
+\subsection{Averaging and Tail Loss: Every Seed}
+\begin{table}[H]
+\centering \input{tables/adaptations_by_seed}
+\caption{All method/seed pairs behind the two-seed means. 2022 and 2023 have
+separately trained models; 2023 Sharpe/drawdown use rank Top 5.}
+\end{table}
+These rows make the +154.30\% tail2/seed 42 result traceable while retaining
+its seed 7 counterpart and the adverse 2022 outcomes.
+
+\subsection{Retained Evidence Sources}
+The expanded numerical gallery also uses the following retained sources:
+\begin{itemize}
+\item Capacity and initial fine-tuning protocols:
+\path{artifacts/modal/us47-improve-20261124T090825Z-9578fc/improvement_comparison.csv}.
+\item Shared-start learning-rate diagnostics:
+\path{artifacts/modal/us47-finetune-20261124T084611Z-bd6cb9/finetune_comparison.csv}.
+\item Seed replication and full-cohort freezing:
+\path{artifacts/modal/us47-improve-replicate-20261124T091757Z-bac7af/improvement_comparison.csv}
+and the full-cohort run ending \texttt{093421Z-9366ff}.
+\item Two-head loss weights:
+\path{artifacts/modal/us47-improve-custom-20261124T131653Z-592448/improvement_comparison.csv}.
+Auxiliary return-ranking weights and policy results are under
+\path{artifacts/analysis/us47-top5-improvements-20261124/}.
+\end{itemize}
+Native SSL and fine-tuning logs are flattened into
+\path{evidence/final_ssl_epochs.csv}, \path{evidence/final_finetune_epochs.csv},
+and \path{evidence/final_before_after.csv}. Their original JSON/JSONL source
+hashes and the gallery generator are retained in the evidence manifest.
+
+All paths below are relative to the repository root. Copies of tabular
+experiment summaries are retained in \path{reports/final_20261126/evidence/}.
+Original checkpoint, prediction, and account records remain at their run paths.
+
+\begin{enumerate}
+\item Window grid:
+\path{artifacts/modal/us47-windows-20261124T075132Z-0aac40/window_sweep.csv}.
+The follow-up IC-oriented summary is in the sibling run ending
+\texttt{081143Z-22108b}.
+\item Encoder/head ablation:
+\path{artifacts/modal/us47-ablations-20261124T083103Z-435a0e/ablation_comparison.csv}.
+\item Output fusion:
+\path{artifacts/modal/us47-improve-custom-20261124T140153Z-07fdeb/output_fusion/seed_means.csv}.
+\item Averaging, tail loss, and walk-forward:
+\path{artifacts/analysis/us47-training-adaptations-20261125/comparison.csv}.
+\item Soft-Spearman:
+\path{artifacts/analysis/us47-soft-spearman-20261125/historical_protocol_means.csv}.
+\item OHLCV/rank inputs:
+\path{artifacts/analysis/us47-ohlcv-rank-inputs-20261125/historical_comparison.csv}
+and \path{historical_ndcg10_delta_ci.csv} in the same directory.
+\item Final model and equal-Top 5/equal 20 policies:
+\path{artifacts/backtests/us47-original-ndcg64-multiyear-20261125/comparison.csv}.
+\item Random portfolios and equal 20/buy-and-hold benchmarks:
+\path{artifacts/backtests/us47-final-random-baseline-20261125/comparison.csv}
+and \path{benchmarks.csv} in the same directory.
+\item Primary continuous annual model attribution:
+\path{artifacts/backtests/us47-final-random-baseline-20261125/continuous_2024_2026_aug_offset0/model_continuous_annual_attribution.csv}.
+The matched annual random summaries are derived from that case's saved
+\path{random_paths.npz} and copied into
+\path{reports/final_20261126/evidence/continuous_annual_random_comparison.csv}.
+\end{enumerate}

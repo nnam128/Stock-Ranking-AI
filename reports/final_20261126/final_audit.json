@@ -1,0 +1,38 @@
+{
+  "status": "verified",
+  "completion_date": "2026-11-26",
+  "pdf_pages": 40,
+  "figure_count": 13,
+  "table_count": 30,
+  "reference_count": 12,
+  "pdf_sha256": "c41b25867eeab24ef955533913fb94281e3622389b24d3f71d5ec71bb2b7c75d",
+  "source_archive_sha256": "e84de8ed599ee8312fa1893a2fc03d70865e10001d0581c4c9e5626955584d85",
+  "source_files_hashes_verified": 98,
+  "experiment_source_hashes_verified": 63,
+  "regenerated_numeric_table_files": 24,
+  "numeric_tables_equal_to_previous_verified_report": true,
+  "compiled_from_extracted_zip": true,
+  "extracted_zip_pdf_text_identical": true,
+  "unresolved_references": false,
+  "uncited_references": false,
+  "latex_overfull_boxes": false,
+  "software_tests": {
+    "passed": 451,
+    "duration_seconds": 50.66,
+    "command": "OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 .venv/bin/python -m pytest -q"
+  },
+  "loaded_model": {
+    "parameters": 598017,
+    "branch_mode": "parallel",
+    "heads": [
+      "return"
+    ]
+  },
+  "model_or_strategy_changed": false,
+  "new_training_or_backtest": false,
+  "root_readme_bytes": 0,
+  "corrected_feature_ablation_cohort_order": true,
+  "bibliography_sources_verified": true,
+  "old_report_pdf_unchanged": true,
+  "visual_review": "All 40 final PDF pages inspected in contact sheets; feature-research table and complete bibliography checked at full size. No clipping, overlap, blank overflow pages, unresolved citations or numbering defects observed."
+}
