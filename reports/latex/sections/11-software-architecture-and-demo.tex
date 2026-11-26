@@ -1,27 +1,60 @@
-% Outline only. Replace each prompt when evidence and content are ready.
-\section{Software Architecture and Demonstration}
-\label{sec:software-architecture-and-demo}
+\section{Implementation, Artifacts, and Verification}
+\label{sec:implementation}
+\subsection{Pipeline Responsibilities}
+The implementation separates \path{data/} (queries, targets, transforms),
+\path{features/} (causal indicators and schemas), \path{models/} (encoders,
+fusion, heads), \path{losses/}, \path{training/}, \path{inference/},
+\path{evaluation/}, and \path{backtesting/} under \path{src/stock_ranking/}.
+These modules are connected by experiment runners and CLI scripts; the final
+result is not merely a collection of disconnected abstract classes.
 
-\subsection{Repository Structure and Module Responsibilities}
-\label{subsec:11-software-architecture-and-demo-1}
-\placeholder{Map data, features, models, losses, training, inference, evaluation, and backtesting modules.}
+Training runs on Modal and exports checkpoints plus configuration, history,
+saved transformations, and predictions. CPU evaluation restores the retained
+model and rebuilds input-only sources from those artifacts. Portfolio
+simulation exports daily NAV/cash/exposure, trades, positions, cohorts, events,
+gross/net metrics, and signal coverage. The report consumes these exports;
+it does not silently create new trained models.
 
-\subsection{Pipeline Entry Points and Configuration}
-\label{subsec:11-software-architecture-and-demo-2}
-\placeholder{Document intended preparation, training, prediction, evaluation, and backtesting commands.}
+\subsection{Final Bundle and Experiment Catalog}
+The selected portable strategy is
+\path{artifacts/selected/us47-final-ndcg64-top5-rank-20261125.zip}.
+It includes relative checkpoint paths, strategy/backtest rules, preprocessing
+metadata, and the selected model. Price and feature datasets remain external
+repository inputs. The SHA-256 of its main checkpoint is recorded in
+Appendix \ref{app:config}. Hash equality and bitwise weight checks distinguish
+repackaging from retraining.
 
-\subsection{Artifacts and Experiment Traceability}
-\label{subsec:11-software-architecture-and-demo-3}
-\placeholder{Describe run identifiers, manifests, checkpoints, predictions, tables, and figures.}
+The 12-cell historical ablation, output-fusion runs, training adaptations,
+and 16 input-expansion runs retain their own run IDs and provenance. Selected
+experimental bundles are not the selected final model. In particular, the
+OHLCV/rank selector chose base47; its experimental selected bundle does not
+introduce an improved input schema into the final strategy.
 
-\subsection{Correctness Checks and Verification Evidence}
-\label{subsec:11-software-architecture-and-demo-4}
-\placeholder{Reserve evidence for as-of rules, masks, ticker alignment, gradients, checkpoint recovery, and accounting.}
+\subsection{Correctness Evidence}
+The latest retained full test run has 451 passing tests. Coverage includes
+ticker/mask contracts, independent head configuration, missing-label handling,
+gradient paths, future-data invariance, checkpoint round trips, next-open
+execution, analytical costs, retained-share netting, and continuous annual
+attribution. Passing these tests supports implementation correctness, not
+investment profitability.
 
-\subsection{Demo Workflow and Interface}
-\label{subsec:11-software-architecture-and-demo-5}
-\placeholder{Outline date selection, Top-K selection, ranking display, component predictions, and CSV export.}
+The random benchmark uses a restricted batched simulator for H=R, complete
+prices, rank weights, no buffer, and terminal liquidation. Unsupported cases
+are rejected. There are 11 dedicated tests comparing it with the original
+engine across varying costs, phases, and retained holdings. On actual prices,
+64 preset reference comparisons cover seven random trial IDs plus the model
+in each of eight cases. Maximum absolute NAV difference is $8.73\times10^{-10}$
+for initial cash 100,000. Saved NPZ/CSV paths are replayed separately as an
+additional artifact check.
 
-\subsection{Implementation Status and Known Gaps}
-\label{subsec:11-software-architecture-and-demo-6}
-\placeholder{Distinguish verified implemented components from planned pipeline and demo work at the report date.}
+The final ZIP has also been extracted and used for fresh inference/backtest;
+its replay error is approximately $5.82\times10^{-11}$ in NAV. The optional-input
+experiment downloads 48 checkpoints and validates reload/initial-expansion
+behavior. These checks make reported tables traceable to executable artifacts.
+
+\subsection{Reproduction Interface}
+The delivered interface is the retained CLI/config/checkpoint workflow and
+this report. The implementation is a research pipeline rather than a deployed
+investor dashboard or broker execution system. Appendices provide commands,
+configuration, and a source map. Report generation preserves the selected
+checkpoint and portfolio policy.

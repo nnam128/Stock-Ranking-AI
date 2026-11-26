@@ -30,3 +30,6 @@ wandb/
 data/external/
 data/interim/*
 !data/interim/.gitkeep
+
+# Temporary outputs
+tmp/

@@ -31,3 +31,7 @@ Bạn có thể bắt đầu ở Results at a Glance, mục 5.2 (nghiên cứu c
 mục 9 (experiment/ablation), mục 10.5 (shift), References và kết luận.
 Thông tin tên nhóm và môn học được giữ từ mẫu đã có. Không tự gán phân công
 đóng góp cho từng thành viên. Root README vẫn để trống.
+
+Nguồn final đã được đưa trực tiếp vào reports/: latex/, evidence/ và metadata;
+không còn các tầng review_20261125 hoặc final_20261126. Các script sinh report
+mặc định ghi vào reports/. Cache biên dịch được bỏ qua bởi Git.

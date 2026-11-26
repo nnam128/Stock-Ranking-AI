@@ -1,19 +1,11 @@
-% Outline only. Replace each prompt when evidence and content are ready.
-\section{Feature Manifest and Data Dictionary}
-\label{sec:feature-manifest}
+\section{Final Feature Manifest}
+\label{app:features}
+The table preserves all 47 IDs and their branch order from the final checkpoint.
+Feature inclusion is not a claim of independent predictive contribution.
 
-\subsection{Raw Fields and Units}
-\label{subsec:a-feature-manifest-1}
-\placeholder{Reserve the verified raw-data dictionary and availability timestamps.}
+\input{tables/feature_catalog}
 
-\subsection{Temporal Feature Catalog}
-\label{subsec:a-feature-manifest-2}
-\placeholder{Reserve feature identifiers T01--T10, formulas, sources, windows, and preprocessing.}
-
-\subsection{Snapshot and Context Feature Catalog}
-\label{subsec:a-feature-manifest-3}
-\placeholder{Reserve feature identifiers C01--C10 and G01--G02 with branch ordering.}
-
-\subsection{Optional Candidate Bank and Selection Record}
-\label{subsec:a-feature-manifest-4}
-\placeholder{Reserve candidate groups, inclusion decisions, warm-up rules, and feature versions.}
+Detailed formulas, warm-up rules, and financial availability are defined in
+\path{src/stock_ranking/features/engineering.py} and the retained feature
+manifest. Optional P/R channels and excluded U60 are discussed in
+Section \ref{sec:features}; they are not part of this final schema.

@@ -1,7 +1,7 @@
 {
-  "source_revision": "3234cccc7faac22b8abd9ee9bf936e535df5b6ce",
-  "generator_sha256": "fe372529ac9a7cfc55dbf87f7b37cff20f5b77e0d8333eaee2dad8b2909b62ce",
-  "report_status": "review draft",
+  "source_revision": "76292d1a36dadb7000a3f457ae6a80082fa0f040",
+  "generator_sha256": "b1a76353d3abee17f442a22645a8810177639acd5a12ad85842fe05a0f195ddb",
+  "report_status": "final report",
   "source_sha256": {
     "configs/final/us47_ndcg64_top5_rank.json": "b235ed4c62a54c1621b08f16f995e1b21b729a139239a9c394af391ddce79431",
     "artifacts/selected/us47-final-ndcg64-top5-rank-20261125/models/model/best.pt": "a24c3e147fb515aed21161056bb2f71e10009207e8678aa4abc3a804f6090706",
@@ -28,6 +28,7 @@
     "artifacts/selected/us47-final-ndcg64-top5-rank-20261125/replay_audit.json": "e0d4f7c0b4a624d99c0e8257d69891109e2f1ee96ccf18fe2b19402f6f6b97ff",
     "data/processed/features/feature_manifest.json": "0cd9af823b170a7e5ca0f649d0fe98d4367061f8e9df93984cc95653691624ae",
     "artifacts/selected/us47-best-trained-ndcg10-final-20261124/selection_manifest.json": "b12b34f455709567b968804a34ddba1651cc1cc5efba7ee8f80dd4e76003a9ba",
+    "artifacts/backtests/us47-final-random-baseline-20261125/continuous_2024_2026_aug_offset0/random_nav_bands.csv": "5dc7d75aced6d8be9de08bb9ae800da29a0815751b4731a1561c76ca6d330081",
     "artifacts/backtests/us47-final-random-baseline-20261125/continuous_2024_2026_aug_offset0/model/daily.csv": "d7d2a4b6c84ef6f8d7bc91edd3326e341025326cb11a128ea84e56265ff5a04a",
     "artifacts/backtests/us47-original-ndcg64-multiyear-20261125/continuous_2024_2026_aug/original_equal_top5/daily.csv": "263a4939f5e9c6c3a96774bc8778fcf16b0987456c995d0f0015b729dad0a52c",
     "artifacts/backtests/us47-final-random-baseline-20261125/continuous_2024_2026_aug_offset0/equal_universe20/daily.csv": "b49a545d3f560381406964c301f328d71d6a8fc1f0be1beea2729612ff932319",
@@ -69,5 +70,13 @@
   "primary_checkpoint_sha256": "a24c3e147fb515aed21161056bb2f71e10009207e8678aa4abc3a804f6090706",
   "no_training_or_reselection": true,
   "test_and_reserve_previously_inspected": true,
-  "note": "Tables are regenerated from retained CSV/JSON; continuous annual random summaries are derived from saved NAV, not new backtests."
+  "note": "Tables are regenerated from retained CSV/JSON; continuous annual random summaries are derived from saved NAV, not new backtests.",
+  "source_relocation": {
+    "date": "2026-11-26",
+    "previous_root": "reports/final_20261126",
+    "current_root": "reports",
+    "empirical_assets_regenerated": false,
+    "current_generator_sha256": "4d9784a3db1debdc0d032689464a225950eb5d8e0b17277b66d1c0d581c6cdc1",
+    "note": "generator_sha256 identifies the version used for the retained asset generation; only output defaults were changed during cleanup."
+  }
 }

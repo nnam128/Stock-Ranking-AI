@@ -23,9 +23,9 @@ import pandas as pd
 
 from stock_ranking.features.contracts import FEATURE_NAMES
 
-REPORT = ROOT / "reports/review_20261125"
+REPORT = ROOT / "reports"
 LATEX = REPORT / "latex"
-REPORT_STATUS = "review draft"
+REPORT_STATUS = "final report"
 SOURCES = {}
 
 

@@ -1,29 +1,25 @@
-% Compile this file from reports/latex. Upload this whole folder to Prism.
+% Final report, 26 November 2026. Empirical results use retained experiment artifacts.
 \documentclass[a4paper]{article}
 \input{setup/preamble}
 \input{setup/commands}
 \input{setup/metadata}
 \input{setup/page-style}
-
 \begin{document}
 \pagenumbering{alph}
 \input{frontmatter/cover}
-
 \pagenumbering{roman}
 \input{frontmatter/members}
 \clearpage
 \input{frontmatter/abstract}
 \clearpage
+\input{frontmatter/results-at-a-glance}
+\clearpage
 \tableofcontents
 \clearpage
-\addcontentsline{toc}{section}{List of Figures}
 \listoffigures
-\clearpage
-\addcontentsline{toc}{section}{List of Tables}
 \listoftables
 \clearpage
 \input{frontmatter/abbreviations}
-
 \clearpage
 \pagenumbering{arabic}
 \input{sections/01-introduction}
@@ -49,7 +45,6 @@
 \input{sections/11-software-architecture-and-demo}
 \clearpage
 \input{sections/12-discussion-and-conclusion}
-
 \clearpage
 \input{backmatter/references}
 \clearpage
