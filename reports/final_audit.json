@@ -5,7 +5,7 @@
   "figure_count": 13,
   "table_count": 30,
   "reference_count": 12,
-  "pdf_sha256": "a911a1b4a71345576aa81195b40e73b7308c944d39ba3fda5f6cec0ee1a58361",
+  "pdf_sha256": "a1ada737c1ccf01e08ba4486116af3958ec76cca94020e92bd6b481145adca06",
   "source_files_hashes_verified": 99,
   "experiment_source_hashes_verified": 63,
   "regenerated_numeric_table_files": 24,
@@ -30,11 +30,14 @@
   "root_readme_bytes": 0,
   "corrected_feature_ablation_cohort_order": true,
   "bibliography_sources_verified": true,
-  "visual_review": "Retained full report review; relocated reproduction/provenance pages rendered for final inspection.",
+  "visual_review": "Full report previously reviewed; updated footer and final PDF rendered after course-title replacement.",
   "previous_archive_rebuild_verified": true,
   "compiled_from_current_source": true,
   "source_archive_removed_during_cleanup": true,
   "old_report_pdf_removed_during_cleanup": true,
   "source_root": "reports",
-  "relocation_verified": true
+  "relocation_verified": true,
+  "pdf_path": "reports/p4ai_ds_group10_report.pdf",
+  "course_name": "Programming for Artificial Intelligence and Data Science",
+  "abbreviated_course_name_removed": true
 }

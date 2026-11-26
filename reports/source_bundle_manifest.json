@@ -205,13 +205,13 @@
     },
     {
       "path": "latex/setup/metadata.tex",
-      "sha256": "bbc18a463a8326c2e13b49ef4ad71468f91ede0bf153c7651b7e0ac9d2e5d6a8",
-      "bytes": 1051
+      "sha256": "a66ada61b0692fe38b6783b5ed4f5af340559943be60897db78e193f5b5cf15f",
+      "bytes": 1016
     },
     {
       "path": "latex/setup/page-style.tex",
-      "sha256": "ed38eac9c834d49711c96fc42a823baafa775094fd5472fad6d43cdc53fa1f57",
-      "bytes": 1336
+      "sha256": "0c0de8e81187390dd166677a9e880dfb57992f83a3b55d6f0afea2f0e87f10e5",
+      "bytes": 1327
     },
     {
       "path": "latex/setup/preamble.tex",
@@ -503,5 +503,6 @@
       "sha256": "5f76f98407c7312eb0e738b4ab5b6260e5cee445ec08930a79bf69860b4386b7",
       "bytes": 2628
     }
-  ]
+  ],
+  "pdf": "p4ai_ds_group10_report.pdf"
 }
