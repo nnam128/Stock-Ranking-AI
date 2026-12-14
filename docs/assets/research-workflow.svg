@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1112" viewBox="0 0 1000 1112" role="img" aria-labelledby="title description">
+  <title id="title">Stock ranking research pipeline</title>
+  <desc id="description">Eight stages arranged in four rows: collect data, clean and align, build features and targets, fit preprocessing on training data, train and select the GRU–Transformer model, predict and rank, construct the Top 5 portfolio, and backtest against benchmarks. Signals use information through close t and execute at open t+1.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; }
+      .eyebrow { font-size: 13px; font-weight: 700; letter-spacing: 2px; fill: #64748b; }
+      .heading { font-size: 35px; font-weight: 700; fill: #0f172a; }
+      .subtitle { font-size: 19px; fill: #64748b; }
+      .phase { font-size: 13px; font-weight: 700; letter-spacing: 1.6px; }
+      .number { font-size: 13px; font-weight: 700; text-anchor: middle; }
+      .label { font-size: 24px; font-weight: 700; fill: #0f172a; }
+      .detail { font-size: 19px; fill: #526176; }
+      .card { fill: #ffffff; stroke: #e0e7ef; stroke-width: 1; }
+    </style>
+  </defs>
+
+  <rect width="1000" height="1112" rx="24" fill="#ffffff"/>
+  <rect x="36" y="34" width="4" height="21" rx="2" fill="#0d9488"/>
+  <text x="51" y="49" class="eyebrow">PROJECT WORKFLOW</text>
+  <text x="36" y="98" class="heading">Stock ranking research pipeline</text>
+  <text x="36" y="132" class="subtitle">From market observations to portfolio evaluation.</text>
+
+  <!-- Row 1: raw observations become an aligned, cleaned panel. -->
+  <rect x="36" y="170" width="928" height="190" rx="18" fill="#f1f5fb"/>
+  <circle cx="58" cy="196" r="4" fill="#3b82f6"/>
+  <text x="72" y="201" class="phase" fill="#45618b">DATA FOUNDATION</text>
+  <rect x="52" y="220" width="426" height="120" rx="12" class="card"/>
+  <rect x="522" y="220" width="426" height="120" rx="12" class="card"/>
+  <rect x="72" y="239" width="32" height="26" rx="7" fill="#e8effb"/>
+  <text x="88" y="257" class="number" fill="#42649b">01</text>
+  <text x="117" y="259" class="label">Collect data</text>
+  <text x="72" y="291" class="detail">Stock prices and trading volume</text>
+  <text x="72" y="318" class="detail">Market, sector, and financial inputs</text>
+  <polygon points="488,279 504,279 504,276 513,280 504,284 504,281 488,281" fill="#94a3b8"/>
+  <rect x="542" y="239" width="32" height="26" rx="7" fill="#e8effb"/>
+  <text x="558" y="257" class="number" fill="#42649b">02</text>
+  <text x="587" y="259" class="label">Clean and align</text>
+  <text x="542" y="291" class="detail">Check quality and conflicting records</text>
+  <text x="542" y="318" class="detail">Align to XNYS trading sessions</text>
+  <polygon points="499,368 501,368 501,377 504,377 500,383 496,377 499,377" fill="#94a3b8"/>
+
+  <!-- Row 2: feature and target construction precede train-only fitting. -->
+  <rect x="36" y="390" width="928" height="190" rx="18" fill="#f1f5fb"/>
+  <circle cx="58" cy="416" r="4" fill="#3b82f6"/>
+  <text x="72" y="421" class="phase" fill="#45618b">FEATURE PREPARATION</text>
+  <rect x="52" y="440" width="426" height="120" rx="12" class="card"/>
+  <rect x="522" y="440" width="426" height="120" rx="12" class="card"/>
+  <rect x="72" y="459" width="32" height="26" rx="7" fill="#e8effb"/>
+  <text x="88" y="477" class="number" fill="#42649b">03</text>
+  <text x="117" y="479" class="label">Build features and targets</text>
+  <text x="72" y="511" class="detail">Historical inputs and current snapshots</text>
+  <text x="72" y="538" class="detail">Time-aware labels and split purging</text>
+  <polygon points="488,499 504,499 504,496 513,500 504,504 504,501 488,501" fill="#94a3b8"/>
+  <rect x="542" y="459" width="32" height="26" rx="7" fill="#e8effb"/>
+  <text x="558" y="477" class="number" fill="#42649b">04</text>
+  <text x="587" y="479" class="label">Fit on training data</text>
+  <text x="542" y="511" class="detail">Input and target normalization</text>
+  <text x="542" y="538" class="detail">Save transforms for frozen inference</text>
+  <polygon points="499,588 501,588 501,597 504,597 500,603 496,597 499,597" fill="#94a3b8"/>
+
+  <!-- Row 3: both encoders serve a single final return head. -->
+  <rect x="36" y="610" width="928" height="190" rx="18" fill="#eff8f6"/>
+  <circle cx="58" cy="636" r="4" fill="#0d9488"/>
+  <text x="72" y="641" class="phase" fill="#267268">MODEL AND SIGNAL</text>
+  <rect x="52" y="660" width="426" height="120" rx="12" class="card"/>
+  <rect x="522" y="660" width="426" height="120" rx="12" class="card"/>
+  <rect x="72" y="679" width="32" height="26" rx="7" fill="#dcf1ea"/>
+  <text x="88" y="697" class="number" fill="#267268">05</text>
+  <text x="117" y="699" class="label">Train and select</text>
+  <text x="72" y="731" class="detail">Parallel GRU + Transformer</text>
+  <text x="72" y="758" class="detail">Select by validation q NDCG@10</text>
+  <polygon points="488,719 504,719 504,716 513,720 504,724 504,721 488,721" fill="#94a3b8"/>
+  <rect x="542" y="679" width="32" height="26" rx="7" fill="#dcf1ea"/>
+  <text x="558" y="697" class="number" fill="#267268">06</text>
+  <text x="587" y="699" class="label">Predict and rank</text>
+  <text x="542" y="731" class="detail">Recover predicted horizon log returns</text>
+  <text x="542" y="758" class="detail">Sort stocks by predicted return</text>
+  <polygon points="499,808 501,808 501,817 504,817 500,823 496,817 499,817" fill="#94a3b8"/>
+
+  <!-- Row 4: portfolio construction and accounting remain separate. -->
+  <rect x="36" y="830" width="928" height="190" rx="18" fill="#f4f4f8"/>
+  <circle cx="58" cy="856" r="4" fill="#78738e"/>
+  <text x="72" y="861" class="phase" fill="#686179">PORTFOLIO EVALUATION</text>
+  <rect x="52" y="880" width="426" height="120" rx="12" class="card"/>
+  <rect x="522" y="880" width="426" height="120" rx="12" class="card"/>
+  <rect x="72" y="899" width="32" height="26" rx="7" fill="#eae8f1"/>
+  <text x="88" y="917" class="number" fill="#686179">07</text>
+  <text x="117" y="919" class="label">Construct the Top 5</text>
+  <text x="72" y="951" class="detail">Capped rank-based portfolio weights</text>
+  <text x="72" y="978" class="detail">Rebalance every 20 sessions</text>
+  <polygon points="488,939 504,939 504,936 513,940 504,944 504,941 488,941" fill="#94a3b8"/>
+  <rect x="542" y="899" width="32" height="26" rx="7" fill="#eae8f1"/>
+  <text x="558" y="917" class="number" fill="#686179">08</text>
+  <text x="587" y="919" class="label">Backtest and compare</text>
+  <text x="542" y="951" class="detail">Next-open fills and transaction costs</text>
+  <text x="542" y="978" class="detail">Benchmarks, NAV, returns, and risk</text>
+
+  <rect x="36" y="1050" width="928" height="1" fill="#e2e8f0"/>
+  <circle cx="47" cy="1080" r="4" fill="#0d9488"/>
+  <text x="62" y="1086" font-size="17" fill="#526176">Information through close t</text>
+  <polygon points="297,1079 322,1079 322,1076 331,1080 322,1084 322,1081 297,1081" fill="#94a3b8"/>
+  <text x="345" y="1086" font-size="17" fill="#526176">Execute at open t+1</text>
+  <text x="964" y="1086" font-size="13" text-anchor="end" fill="#94a3b8">STOCK RANKING · GROUP 10</text>
+</svg>
